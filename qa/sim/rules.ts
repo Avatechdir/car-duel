@@ -3,7 +3,7 @@
 import { Vec2 } from 'planck';
 import { Match } from '../../src/sim/match';
 import { CAR, RULES, WORLD } from '../../src/sim/config';
-import { arenaNames, fmt, idle, newMatch, onArena, place, runUntil, seed, skipCountdown } from './lib';
+import { arenaNames, fmt, idle, newMatch, onArena, place, runUntil, seed, skipCountdown, REF_ARENA } from './lib';
 
 let fails = 0;
 function check(name: string, ok: boolean, info = '') {
@@ -14,7 +14,7 @@ const decided = (m: Match) => m.result !== null;
 const settle = (m: Match, s = 1) => runUntil(m, idle, () => false, s);
 
 seed(1);
-const DOME = 'Купол';
+const DOME = REF_ARENA;
 
 // 1. Шлем о пол: перевёрнутая машинка падает головой вниз.
 {

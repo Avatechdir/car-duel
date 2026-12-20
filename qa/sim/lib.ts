@@ -4,6 +4,7 @@ import { Match, Mode } from '../../src/sim/match';
 import type { Car } from '../../src/sim/car';
 import { WORLD } from '../../src/sim/config';
 import type { BotLevel } from '../../src/sim/config';
+import type { CarId } from '../../src/sim/cars';
 import { buildArenas } from '../../src/sim/arenas';
 
 // Mulberry32: один и тот же seed даёт те же арены, мешок и броски монетки бота.
@@ -34,8 +35,11 @@ export function arenaNames(): string[] {
   return buildArenas().map((a) => a.name);
 }
 
-export function newMatch(mode: Mode, arena?: string, level?: BotLevel): Match {
-  const m = new Match(mode, level);
+// Опорная арена для сценариев правил и физики: простая капсула без элементов. Сменят арены — поправить здесь.
+export const REF_ARENA = 'Капсула';
+
+export function newMatch(mode: Mode, arena?: string, level?: BotLevel, cars?: [CarId, CarId]): Match {
+  const m = new Match(mode, level, null, cars);
   if (arena) onArena(m, arena);
   return m;
 }

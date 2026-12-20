@@ -47,7 +47,6 @@ const TEMPER_LABEL: Record<Temper, string> = {
 };
 
 class MenuScene extends Phaser.Scene {
-  private pickLevel = false;
   private pickArena = false;
 
   constructor() {
@@ -59,7 +58,6 @@ class MenuScene extends Phaser.Scene {
   }
 
   create() {
-    this.pickLevel = false;
     this.pickArena = false;
     pending = null;
     ladderView = null;
@@ -96,7 +94,7 @@ class MenuScene extends Phaser.Scene {
       let y = H * 0.32;
       if (ladderView === 'list') {
         // Лестница: 10 гонщиков снизу вверх по силе; закрытые — серые (открытие решает ladderHooks()).
-        this.add.text(W / 2, H * 0.08, 'Лестница гонщиков', { fontFamily: 'system-ui', fontSize: font(30), fontStyle: 'bold', color: '#fff' }).setOrigin(0.5);
+        this.add.text(W / 2, H * 0.08, 'Против компьютера', { fontFamily: 'system-ui', fontSize: font(30), fontStyle: 'bold', color: '#fff' }).setOrigin(0.5);
         const cols = 2, cw = Math.min(380, (W - 40) / cols - 10), ch = Math.round(Math.min(56 * k + 6, (H * 0.72) / 5 - 8));
         RACERS.forEach((r, i) => {
           const open = ladderHooks().isUnlocked(i);
@@ -183,21 +181,13 @@ class MenuScene extends Phaser.Scene {
         });
         return;
       }
-      if (!this.pickLevel) {
-        button(y, 'Лестница гонщиков', 0xd08a1f, () => { ladderView = 'list'; draw(); });
-        button(y + bh + gap, 'Вдвоём на одном экране', 0xe5484d, () => { pending = { mode: 'pvp' }; draw(); });
-        button(y + 2 * (bh + gap), 'Против бота', 0x3e8ef7, () => { this.pickLevel = true; draw(); });
-        button(y + 3 * (bh + gap), `Арена: ${chosenArena ?? 'все'}`, 0x5b4b8a, () => { this.pickArena = true; draw(); });
-        y += 4 * (bh + gap);
-      } else {
-        this.add.text(W / 2, y - bh * 0.75, 'Сложность бота', { fontFamily: 'system-ui', fontSize: font(22), color: '#9aa4b2' }).setOrigin(0.5);
-        const levels: [string, BotLevel, number][] = [['Лёгкий', 'easy', 0x2f9e6b], ['Средний', 'medium', 0x3e8ef7], ['Сложный', 'hard', 0xb0413e]];
-        levels.forEach(([label, level, color], i) => button(y + i * (bh + gap), label, color, () => { pending = { mode: 'bot', level }; this.pickLevel = false; draw(); }));
-        button(y + 3 * (bh + gap), 'Назад', 0x3a4256, () => { this.pickLevel = false; draw(); });
-        y += 4 * (bh + gap);
-      }
-      // Звук: − / вкл-выкл / +, мотор отдельно. На экране выбора сложности не показываем — не влезает на телефоне.
-      if (!this.pickLevel) {
+      // «Против компьютера» — это лестница гонщиков: закрытые с замком, побеждённых можно вызвать снова.
+      button(y, 'Против компьютера', 0xd08a1f, () => { ladderView = 'list'; draw(); });
+      button(y + bh + gap, 'Вдвоём на одном экране', 0xe5484d, () => { pending = { mode: 'pvp' }; draw(); });
+      button(y + 2 * (bh + gap), `Арена: ${chosenArena ?? 'все'}`, 0x5b4b8a, () => { this.pickArena = true; draw(); });
+      y += 3 * (bh + gap);
+      // Звук: − / вкл-выкл / +, мотор отдельно.
+      {
       const sw = Math.min(170, W * 0.28), sb = bh;
       const sbtn = (x: number, w: number, label: string, act: () => void) => {
         const r = this.add.rectangle(x, y, w, sb, 0x3a4256).setInteractive({ useHandCursor: true });
@@ -213,7 +203,7 @@ class MenuScene extends Phaser.Scene {
       y += sb + gap;
       }
       // «Установить» — когда браузер разрешил установку (Chrome на Android/ПК) и игра ещё не открыта как приложение.
-      if (!this.pickLevel && installPrompt) {
+      if (installPrompt) {
         button(y, 'Установить приложение', 0x2f9e6b, () => {
           void installPrompt?.prompt();
           installPrompt = null;

@@ -40,20 +40,23 @@ export class Car {
   constructor(world: World, readonly id: number, x: number, y: number, readonly facing: 1 | -1, readonly spec: CarSpec = CARS.zhuk) {
     const f = facing, c = spec;
     const tag = (kind: Tag['kind']): Tag => ({ kind, car: id });
+    // Части одной машинки никогда не сталкиваются между собой: при сильном сжатии подвески колесо
+    // не задевает свой же шлем (у Блохи большие колёса прямо под гонщиком).
+    const group = -(id + 1);
 
     this.body = world.createBody({ type: 'dynamic', position: Vec2(x, y), angularDamping: CAR.bodyAngularDamping });
-    this.body.createFixture({ shape: new Box(c.bodyW / 2, c.bodyH / 2), density: 1, friction: 0.4, userData: tag('car') });
+    this.body.createFixture({ shape: new Box(c.bodyW / 2, c.bodyH / 2), density: 1, friction: 0.4, userData: tag('car'), filterGroupIndex: group });
     // Туловище гонщика под шлемом — часть кузова (на спрайте это сиденье и гонщик).
     const torsoTop = c.neckY, torsoBot = c.bodyH / 2 - 0.05;
     this.body.createFixture({
       shape: new Box(c.headW * 0.35, (torsoTop - torsoBot) / 2, Vec2(c.headX * f, (torsoTop + torsoBot) / 2), 0),
-      density: 1, friction: 0.4, userData: tag('car'),
+      density: 1, friction: 0.4, userData: tag('car'), filterGroupIndex: group,
     });
     setMass(this.body, c.bodyMass);
 
     const mkWheel = (lx: number, mass: number) => {
       const w = world.createBody({ type: 'dynamic', position: Vec2(x + lx, y + c.axleY), angularDamping: 0.05 });
-      w.createFixture({ shape: new Circle(c.wheelR), density: 1, friction: CAR.wheelFriction, userData: tag('car') });
+      w.createFixture({ shape: new Circle(c.wheelR), density: 1, friction: CAR.wheelFriction, userData: tag('car'), filterGroupIndex: group });
       setMass(w, mass);
       world.createJoint(new WheelJoint(
         { enableMotor: false, frequencyHz: c.suspHz, dampingRatio: c.suspDamping },
@@ -64,7 +67,7 @@ export class Car {
     this.wheels = [mkWheel(c.wheelX[0] * f, c.wheelMass[0]), mkWheel(c.wheelX[1] * f, c.wheelMass[1])];
 
     this.head = world.createBody({ type: 'dynamic', position: Vec2(x + c.headX * f, y + c.headY), gravityScale: CAR.headGravityScale });
-    this.head.createFixture({ shape: new Polygon(helmetPoints(c.headW, c.headH).map((p) => Vec2(p.x, p.y))), density: 1, friction: 0.4, userData: tag('head') });
+    this.head.createFixture({ shape: new Polygon(helmetPoints(c.headW, c.headH).map((p) => Vec2(p.x, p.y))), density: 1, friction: 0.4, userData: tag('head'), filterGroupIndex: group });
     setMass(this.head, CAR.headMass);
     world.createJoint(new RevoluteJoint(
       { enableLimit: true, lowerAngle: -CAR.headLimit, upperAngle: CAR.headLimit },

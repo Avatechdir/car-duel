@@ -138,7 +138,8 @@ export class Bot {
     const vx = car.body.getLinearVelocity().x;
     const pitAhead = (x: number) => m.arena.pits.find((p) => x > p.x0 && x < p.x1);
     const saw = m.seesaws[0]?.body.getAngle() ?? 0;
-    const passable = (p: { jumpable?: boolean; seesaw?: boolean }, d: number) => {
+    const passable = (p: { x0: number; x1: number; jumpable?: boolean; seesaw?: boolean }, d: number) => {
+      if (p.x1 - p.x0 < 1.5) return true; // щель уже колёсной базы — проезжаем
       if (p.seesaw) return -d * saw >= -2 * DEG; // едем вправо (d=+1) — нужен опущенный или ровный левый конец
       if (p.jumpable) return Math.sign(vx) === d && Math.abs(vx) > BOT.jumpSpeed;
       return false;

@@ -398,7 +398,91 @@ function capsule(): Arena {
   });
 }
 
+
+// ---------- Партия 2: идеи Crash IT 2, 4, 7, 9 ----------
+
+function arch(): Arena {
+  // Идея арены 2 — выбор пути: над аркой или под ней. Своё: одна сплошная арка от края до края с концами,
+  // висящими над дном; под вершиной арки бугор на дне — с него можно подпрыгнуть к арке. Наверх попадают
+  // вылетом со стены на концы арки, сверху бьют тех, кто внизу; внизу риск задеть шлемом свод у концов.
+  const r = room([
+    { x: 0, y: -4.9 }, { x: 1.6, y: -5.1 }, { x: 3.6, y: -6.0 }, { x: 6.5, y: -6.6 }, { x: 9.4, y: -6.1 }, { x: 11.8, y: -4.6 },
+    { x: 13.6, y: -1.9 }, { x: 14.3, y: 1.2 }, { x: 13.6, y: 4.4 }, { x: 11.6, y: 7.1 }, { x: 8.2, y: 8.9 }, { x: 4, y: 9.7 }, { x: 0, y: 9.9 },
+  ]);
+  const top: V[] = [], bot: V[] = [];
+  for (let i = 0; i <= 20; i++) {
+    const x = -9.4 + (18.8 * i) / 20, k = x / 9.4;
+    top.push({ x, y: 2.6 - 3.9 * k * k });
+    bot.push({ x, y: 1.6 - 3.9 * k * k });
+  }
+  const archPoly = [...top, { x: 9.6, y: -1.8 }, ...bot.reverse(), { x: -9.6, y: -1.8 }].reverse();
+  return finish({
+    name: 'Арка', tag: 'crash', view: OVAL_VIEW, walls: r.walls, props: [archPoly], chains: [r.interior, archPoly],
+    floorY: -6.6, spawnX: 6.8, spawnFrom: -2, safe: [{ x: 0, y: 3.4 }], seesaws: [],
+  });
+}
+
+function crevice(): Arena {
+  // Идея арены 4 — риск края: остров из двух холмов, между ними узкая расщелина до воды. Своё: внешние края —
+  // полные изгибы внутрь (за карту не вылететь), опасна только расщелина посередине: столкнуть туда соперника
+  // или провалиться самому. Щель уже машинки, с разгона её проскакивают.
+  const xa = 10, y0 = -0.8, R = 3.0, end = 55;
+  const pipe = quarterPipe(xa, y0, R, end);
+  const shell = pipeShell(xa, y0, R, end, 1.0, -30);
+  const last = shell[shell.length - 1];
+  const half: V[] = [
+    { x: 1.3, y: -3.2 }, { x: 1.35, y: -1.2 }, { x: 1.8, y: -0.4 }, { x: 3.4, y: 0.4 }, { x: 5.4, y: 0.6 }, { x: 7.6, y: 0.0 },
+    { x: 9.0, y: -0.7 }, ...pipe.slice(1), ...shell, { x: last.x - 0.6, y: last.y - 1.4 }, { x: 8.5, y: -4.8 }, { x: 4, y: -5.4 }, { x: 1.8, y: -4.4 },
+  ];
+  const right = half.reverse();
+  const left = right.map(flip).reverse();
+  return finish({
+    name: 'Расщелина', tag: 'crash', view: { x0: -17.5, y0: -8.5, x1: 17.5, y1: 12 }, walls: [], props: [left, right], chains: [left, right],
+    floorY: -0.8, spawnX: 6.2, spawnFrom: 4, safe: [{ x: -5.2, y: 0.6 }, { x: 5.2, y: 0.6 }],
+    seesaws: [], pits: [{ x0: -1.3, x1: 1.3, jumpable: true }],
+  });
+}
+
+function carousel(): Arena {
+  // Идея арены 7 — хаос: круг в центре и петли по бокам. Своё: круг — вращающаяся карусель, висит на оси над дном
+  // (второй уровень, на нём едут, пока он не провернётся), по бокам у стен круглые карманы-петли: въехал с разгона —
+  // прокрутило и выбросило обратно. Арена «на удачу».
+  const r = room([
+    { x: 0, y: -6.6 }, { x: 4, y: -6.6 }, { x: 6.6, y: -6.4 }, { x: 8.2, y: -7.6 }, { x: 10.2, y: -8.6 }, { x: 12.4, y: -8.2 },
+    { x: 13.9, y: -6.2 }, { x: 14.3, y: -2.6 }, { x: 14.1, y: 1.2 }, { x: 13.3, y: 4.6 }, { x: 11.2, y: 7.3 }, { x: 8, y: 9 }, { x: 4, y: 9.7 }, { x: 0, y: 9.9 },
+  ]);
+  return finish({
+    name: 'Карусель', tag: 'crash', view: { x0: -15.5, y0: -10.2, x1: 15.5, y1: 11.3 }, walls: r.walls, props: [], chains: [r.interior],
+    floorY: -8.6, spawnX: 5, spawnFrom: -3, safe: [{ x: 0, y: 1 }],
+    seesaws: [{ x: 0, y: -1.4, shape: circle(0, 0, 2.5, 12), limit: Infinity, kind: 'drum', damping: 0.6 }],
+  });
+}
+
+function dunes(): Arena {
+  // Идея арены 9 — волнистое дно постоянно подбрасывает. Своё: три бархана, средний самый высокий — «царь горы»
+  // на острове; края — изгибы внутрь, за карту не вылететь. Вода сначала заливает ложбины между барханами.
+  const xa = 11.6, y0 = -1.2, R = 3.0, end = 55;
+  const pipeR = quarterPipe(xa, y0, R, end);
+  const pipeL = pipeR.map(flip).reverse();
+  const shellR = pipeShell(xa, y0, R, end, 1.0, -30);
+  const lastR = shellR[shellR.length - 1];
+  const shellL = shellR.map(flip).reverse();
+  const floor: V[] = [];
+  for (let i = 0; i <= 40; i++) {
+    const x = -xa + (2 * xa * i) / 40;
+    // Средний бархан выше (1.8 м), боковые ниже (0.7 м), у краёв дно сходит к началу изгиба.
+    floor.push({ x, y: y0 + 1.8 * Math.exp(-((x / 2.4) ** 2)) + 0.7 * Math.sin((Math.PI * x) / xa) ** 2 });
+  }
+  const keel = [{ x: 10.5, y: -4.6 }, { x: 0, y: -6 }, { x: -10.5, y: -4.6 }];
+  const poly = [...pipeL, ...floor.slice(1, -1), ...pipeR, ...shellR, { x: lastR.x - 0.5, y: lastR.y - 1.2 }, ...keel,
+    { x: -lastR.x + 0.5, y: lastR.y - 1.2 }, ...shellL].reverse();
+  return finish({
+    name: 'Барханы', tag: 'crash', view: { x0: -19, y0: -8.5, x1: 19, y1: 13 }, walls: [], props: [poly], chains: [poly],
+    floorY: -1.2, spawnX: 6, spawnFrom: 4, safe: [{ x: 0, y: 0.6 }], seesaws: [],
+  });
+}
+
 // turn — сколько раз эта арена уже выпадала в партии (для арен, где стороны чередуются).
 export function buildArenas(turn = 0): Arena[] {
-  return [bridge(), centerSeesaw(), drum(), waves(), step(turn), raft(), twoShelves(turn), bowlIsland(), twoIslands(), plateau(), highSeesaw(), tiers(turn), capsule()];
+  return [bridge(), centerSeesaw(), drum(), waves(), step(turn), raft(), twoShelves(turn), bowlIsland(), twoIslands(), plateau(), highSeesaw(), tiers(turn), capsule(), arch(), crevice(), carousel(), dunes()];
 }

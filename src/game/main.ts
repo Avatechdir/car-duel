@@ -3,6 +3,20 @@ import { GameScene } from './GameScene';
 import type { BotLevel } from '../sim/config';
 import { engineLabel, sound, soundLabel } from './audio';
 
+// Событие Chrome «можно установить»: сохраняем и показываем свою кнопку в меню.
+interface InstallPrompt extends Event { prompt(): Promise<void> }
+let installPrompt: InstallPrompt | null = null;
+let redrawMenu: (() => void) | null = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installPrompt = e as InstallPrompt;
+  redrawMenu?.();
+});
+window.addEventListener('appinstalled', () => {
+  installPrompt = null;
+  redrawMenu?.();
+});
+
 class MenuScene extends Phaser.Scene {
   private pickLevel = false;
 
@@ -57,12 +71,25 @@ class MenuScene extends Phaser.Scene {
       sbtn(W / 2, sw, engineLabel(), () => sound.toggleEngine());
       y += sb + gap;
       }
+      // «Установить» — когда браузер разрешил установку (Chrome на Android/ПК) и игра ещё не открыта как приложение.
+      if (!this.pickLevel && installPrompt) {
+        button(y, 'Установить приложение', 0x2f9e6b, () => {
+          void installPrompt?.prompt();
+          installPrompt = null;
+          draw();
+        });
+        y += bh + gap;
+      }
       if (y + 40 * k < H) this.add.text(W / 2, y + 4, 'Красный: A / D · Синий: ← / →\nНа телефоне: кнопки ‹ › у краёв экрана',
         { fontFamily: 'system-ui', fontSize: font(16), color: '#9aa4b2', align: 'center' }).setOrigin(0.5, 0);
     };
     draw();
+    redrawMenu = draw;
     this.scale.on('resize', draw);
-    this.events.once('shutdown', () => this.scale.off('resize', draw));
+    this.events.once('shutdown', () => {
+      this.scale.off('resize', draw);
+      redrawMenu = null;
+    });
   }
 }
 

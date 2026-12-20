@@ -299,10 +299,13 @@ export class GameScene extends Phaser.Scene {
       this.uiButtons.push({ x: W / 2 - bw - 8, y: H * 0.55, w: bw, h: bh, label: 'Ещё раз', action: restart, primary: true });
       this.uiButtons.push({ x: W / 2 + 8, y: H * 0.55, w: bw, h: bh, label: 'Меню', action: menu });
     } else if (this.paused) {
-      this.uiButtons.push({ x: W / 2 - bw - 8, y: H * 0.55, w: bw, h: bh, label: 'Продолжить', action: () => (this.paused = false), primary: true });
-      this.uiButtons.push({ x: W / 2 + 8, y: H * 0.55, w: bw, h: bh, label: 'Меню', action: menu });
+      // Три ряда кнопок; блок поднимаем, чтобы нижний ряд не заходил в полосу жеста «домой» (safe-area).
+      const rows = 3 * bh + 14 + 10;
+      const top = Math.min(H * 0.55, H - this.safe.bottom - 12 - rows);
+      this.uiButtons.push({ x: W / 2 - bw - 8, y: top, w: bw, h: bh, label: 'Продолжить', action: () => (this.paused = false), primary: true });
+      this.uiButtons.push({ x: W / 2 + 8, y: top, w: bw, h: bh, label: 'Меню', action: menu });
       // Звук: − / вкл-выкл / +
-      const sy = H * 0.55 + bh + 14, sw = Math.min(200, W * 0.3), small = bh;
+      const sy = top + bh + 14, sw = Math.min(200, W * 0.3), small = bh;
       this.uiButtons.push({ x: W / 2 - sw / 2 - small - 8, y: sy, w: small, h: bh, label: '−', action: () => sound.setVolume(sound.volume - 0.1) });
       this.uiButtons.push({ x: W / 2 - sw / 2, y: sy, w: sw, h: bh, label: soundLabel(), action: () => sound.toggleMute() });
       this.uiButtons.push({ x: W / 2 + sw / 2 + 8, y: sy, w: small, h: bh, label: '+', action: () => sound.setVolume(sound.volume + 0.1) });

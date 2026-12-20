@@ -145,8 +145,8 @@ function twoShelves(turn: number): Arena {
     { x: 0, y: -6.3 }, { x: 1.6, y: -6.2 }, { x: 3.4, y: -5.2 }, { x: 5.4, y: -4.4 }, { x: 6.6, y: -4.3 }, { x: 10.5, y: -4.3 },
     { x: 12.6, y: -3.6 }, { x: 13.9, y: -1 }, { x: 14.2, y: 2 }, { x: 13.4, y: 5 }, { x: 11, y: 7.8 }, { x: 7, y: 9.4 },
     { x: 0, y: 10 }, // середина потолка
-    { x: -7, y: 9.4 }, { x: -11, y: 7.8 }, { x: -13.4, y: 5 }, { x: -14.2, y: 2.5 }, { x: -13.8, y: 0 }, { x: -12.9, y: -1.7 },
-    { x: -11.4, y: -2.5 }, { x: -9.4, y: -2.6 }, { x: -8, y: -2.55 }, { x: -6.8, y: -3.0 }, { x: -1.8, y: -5.9 }, { x: -0.6, y: -6.25 },
+    { x: -7, y: 9.4 }, { x: -11, y: 7.8 }, { x: -13.4, y: 5 }, { x: -14.2, y: 2.5 }, { x: -13.8, y: -0.15 }, { x: -12.9, y: -1.85 },
+    { x: -11.4, y: -2.65 }, { x: -9.4, y: -2.75 }, { x: -8, y: -2.7 }, { x: -6.8, y: -3.15 }, { x: -1.8, y: -5.9 }, { x: -0.6, y: -6.25 },
   ];
   const per = 4, top = 12 * per;
   const interior = smooth(ctrl, per);
@@ -155,9 +155,9 @@ function twoShelves(turn: number): Arena {
   const flipX = (pts: V[]) => (s > 0 ? pts : pts.map(flip).reverse());
   return finish({
     name: 'Две площадки', view: DOME_VIEW, walls: frameAround(interior, top).map(flipX), props: [], chains: [flipX(interior)],
-    floorY: -6.3, spawnX: 0, safe: [{ x: -10 * s, y: -2.6 }], seesaws: [],
+    floorY: -6.3, spawnX: 0, safe: [{ x: -10 * s, y: -2.75 }], seesaws: [],
     // Нижний стартует у самого пандуса (на краю площадки), чтобы до верха было рукой подать [на глаз].
-    spawns: s > 0 ? [{ x: -10.2, y: -1.4 }, { x: 9.5, y: -3.15 }] : [{ x: -9.5, y: -3.15 }, { x: 10.2, y: -1.4 }],
+    spawns: s > 0 ? [{ x: -11.6, y: -1.55 }, { x: 9.5, y: -3.15 }] : [{ x: -9.5, y: -3.15 }, { x: 11.6, y: -1.55 }],
   });
 }
 
@@ -166,7 +166,7 @@ function hump(): Arena {
     { x: 0, y: -6 }, { x: 3.2, y: -6 }, { x: 6, y: -5.1 }, { x: 8, y: -5.5 }, { x: 10.5, y: -4.5 },
     { x: 12.3, y: -2.2 }, { x: 12.8, y: 1 }, { x: 12, y: 4.4 }, { x: 9.5, y: 7 }, { x: 5.5, y: 8.4 }, { x: 0, y: 8.8 },
   ]);
-  const h = circle(0, -6.6, 2.7);
+  const h = circle(0, -6.6, 2.7, 40).filter((p) => p.y > -6.75); // только часть над полом, низ спрятан под полом
   return finish({
     name: 'Горб', view: { x0: -14, y0: -8, x1: 14, y1: 10.2 }, walls: r.walls, props: [h], chains: [r.interior, h],
     floorY: -6, spawnX: 8, spawnFrom: 0, safe: [{ x: 0, y: -3.5 }], seesaws: [],

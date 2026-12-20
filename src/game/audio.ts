@@ -152,7 +152,8 @@ class Sound {
     const t = ctx.currentTime, base = i === 0 ? 1.0 : 0.8;
     e.src.playbackRate.setTargetAtTime(base * (1 + 0.35 * rev), t, 0.15);
     e.filter.frequency.setTargetAtTime(700 + 600 * rev * throttle, t, 0.15);
-    e.gain.gain.setTargetAtTime(on ? 0.02 + 0.13 * throttle * (0.5 + 0.5 * rev) : 0, t, throttle > 0 ? 0.12 : 0.25);
+    // Мотор на ~7 дБ громче прежнего: ровный фон, ударам уступает, но слышен.
+    e.gain.gain.setTargetAtTime(on ? 0.045 + 0.29 * throttle * (0.5 + 0.5 * rev) : 0, t, throttle > 0 ? 0.12 : 0.25);
   }
 
   silenceEngines() {
@@ -175,22 +176,22 @@ class Sound {
   impact(strength: number) {
     if (strength < 2 || !this.gate('impact', 0.08)) return;
     const k = Math.min(1, (strength - 2) / 9);
-    this.play(k < 0.3 ? 'hit-light' : k < 0.7 ? 'hit-medium' : 'hit-heavy', 0.5 + 0.5 * k);
+    this.play(k < 0.3 ? 'hit-light' : k < 0.7 ? 'hit-medium' : 'hit-heavy', 0.28 + 0.28 * k); // на ~5 дБ тише прежнего
   }
 
   // Приземление и удар о стену.
   bump(strength: number) {
     if (strength < 3.5 || !this.gate('bump', 0.1)) return;
     const k = Math.min(1, (strength - 3.5) / 8);
-    this.play('land', 0.25 + 0.45 * k, 0.9);
+    this.play('land', 0.14 + 0.25 * k, 0.9);
   }
 
   // Удар по шлему: тяжёлый удар плюс глухой стук по шлему (ниже на полтона), музыка притихает.
   headHit() {
     const ctx = this.ready();
     if (!ctx) return;
-    this.play('hit-heavy', 0.9, 0.85);
-    this.play('helmet', 0.5, 0.8);
+    this.play('hit-heavy', 0.5, 0.85);
+    this.play('helmet', 0.3, 0.8);
     const t = ctx.currentTime;
     this.duck.gain.cancelScheduledValues(t);
     this.duck.gain.setTargetAtTime(0.15, t, 0.02);

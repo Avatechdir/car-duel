@@ -55,6 +55,8 @@ class MenuScene extends Phaser.Scene {
 
   preload() {
     preloadCars(this);
+    this.load.image('title-land', './title/title-a.png');
+    this.load.image('title-port', './title/title-a-portrait.png');
   }
 
   create() {
@@ -67,7 +69,12 @@ class MenuScene extends Phaser.Scene {
       const W = this.scale.width, H = this.scale.height;
       const k = Math.min(1, H / 640, W / 480); // на маленьком экране всё мельче
       const font = (px: number) => `${Math.round(px * k)}px`;
-      this.add.rectangle(0, 0, W, H, 0x1d2430).setOrigin(0);
+      // Главное меню — на заставке (cover: обрезаются только края; логотип на ней, текстовый заголовок не нужен).
+      const home = !ladderView && !pending && !this.pickArena;
+      if (home) {
+        const bg = this.add.image(W / 2, H / 2, W >= H ? 'title-land' : 'title-port');
+        bg.setScale(Math.max(W / bg.width, H / bg.height));
+      } else this.add.rectangle(0, 0, W, H, 0x1d2430).setOrigin(0);
       // Аккаунт и монеты — в правом верхнем углу, по нажатию окно входа.
       const who = `${account.state.username ?? 'Гость'} · ${coinsText(account.state.coins)}`;
       const chip = this.add.text(W - 12, 12, who, { fontFamily: 'system-ui', fontSize: font(20), color: '#fff', backgroundColor: '#3a4256', padding: { x: 12, y: 8 } })
@@ -80,11 +87,11 @@ class MenuScene extends Phaser.Scene {
       const own = (id: CarId) => account.state.owned.includes(id);
       chosenCars[0] = account.state.car as CarId;
       if (!own(chosenCars[1])) chosenCars[1] = 'zhuk';
-      if (!ladderView && (!pending || H > 520)) this.add.text(W / 2, H * 0.14, 'Car Duel', { fontFamily: 'system-ui', fontSize: font(56), fontStyle: 'bold', color: '#fff' }).setOrigin(0.5);
+      if (!home && !ladderView && (!pending || H > 520)) this.add.text(W / 2, H * 0.14, 'Car Duel', { fontFamily: 'system-ui', fontSize: font(56), fontStyle: 'bold', color: '#fff' }).setOrigin(0.5);
       const bw = Math.min(420, W - 40), bh = Math.round(64 * k), gap = Math.round(14 * k);
-      const button = (y: number, label: string, color: number, go: () => void) => {
-        const r = this.add.rectangle(W / 2, y, bw, bh, color).setInteractive({ useHandCursor: true });
-        this.add.text(W / 2, y, label, { fontFamily: 'system-ui', fontSize: font(26), color: '#fff' }).setOrigin(0.5);
+      const button = (y: number, label: string, color: number, go: () => void, x = W / 2, w = bw) => {
+        const r = this.add.rectangle(x, y, w, bh, color).setStrokeStyle(home ? 3 : 0, 0x1c1a24).setInteractive({ useHandCursor: true });
+        this.add.text(x, y, label, { fontFamily: 'system-ui', fontSize: font(26), color: '#fff' }).setOrigin(0.5);
         r.on('pointerup', () => {
           sound.unlock();
           sound.click();
@@ -182,15 +189,25 @@ class MenuScene extends Phaser.Scene {
         return;
       }
       // «Против компьютера» — это лестница гонщиков: закрытые с замком, побеждённых можно вызвать снова.
-      button(y, 'Против компьютера', 0xd08a1f, () => { ladderView = 'list'; draw(); });
-      button(y + bh + gap, 'Вдвоём на одном экране', 0xe5484d, () => { pending = { mode: 'pvp' }; draw(); });
-      button(y + 2 * (bh + gap), `Арена: ${chosenArena ?? 'все'}`, 0x5b4b8a, () => { this.pickArena = true; draw(); });
-      y += 3 * (bh + gap);
+      // Кнопки — в нижней трети, над водой: на широком экране три в ряд, на узком столбиком.
+      const wide = W > H;
+      const rows = (wide ? 1 : 3) + 1 + (installPrompt ? 1 : 0);
+      y = H - Math.max(22, Math.round(30 * k)) - rows * (bh + gap) + gap + bh / 2; // снизу место под подсказку
+      const mains: [string, number, () => void][] = [
+        ['Против компьютера', 0xd08a1f, () => { ladderView = 'list'; draw(); }],
+        ['Вдвоём на одном экране', 0xe5484d, () => { pending = { mode: 'pvp' }; draw(); }],
+        [`Арена: ${chosenArena ?? 'все'}`, 0x5b4b8a, () => { this.pickArena = true; draw(); }],
+      ];
+      if (wide) {
+        const w3 = Math.min(bw, (W - 40 - 2 * gap) / 3);
+        mains.forEach(([label, color, go], i) => button(y, label, color, go, W / 2 + (i - 1) * (w3 + gap), w3));
+        y += bh + gap;
+      } else for (const [label, color, go] of mains) { button(y, label, color, go); y += bh + gap; }
       // Звук: − / вкл-выкл / +, мотор отдельно.
       {
       const sw = Math.min(170, W * 0.28), sb = bh;
       const sbtn = (x: number, w: number, label: string, act: () => void) => {
-        const r = this.add.rectangle(x, y, w, sb, 0x3a4256).setInteractive({ useHandCursor: true });
+        const r = this.add.rectangle(x, y, w, sb, 0x3a4256).setStrokeStyle(3, 0x1c1a24).setInteractive({ useHandCursor: true });
         this.add.text(x, y, label, { fontFamily: 'system-ui', fontSize: font(22), color: '#fff' }).setOrigin(0.5);
         r.on('pointerup', () => { sound.unlock(); act(); sound.click(); draw(); });
       };
@@ -211,8 +228,9 @@ class MenuScene extends Phaser.Scene {
         });
         y += bh + gap;
       }
-      if (y + 40 * k < H) this.add.text(W / 2, y + 4, 'Красный: A / D · Синий: ← / →\nНа телефоне: кнопки ‹ › у краёв экрана',
-        { fontFamily: 'system-ui', fontSize: font(16), color: '#9aa4b2', align: 'center' }).setOrigin(0.5, 0);
+      // Подсказка по управлению — одной строкой под кнопками, на воде.
+      this.add.text(W / 2, H - Math.round(6 * k), W < 600 ? 'Газ — кнопки ‹ › у краёв экрана' : 'Красный: A / D · Синий: ← / → · На телефоне: кнопки ‹ › у краёв экрана',
+        { fontFamily: 'system-ui', fontSize: `${Math.max(12, Math.round(15 * k))}px`, color: '#fff', stroke: '#1c1a24', strokeThickness: 3 }).setOrigin(0.5, 1);
     };
     draw();
     redrawMenu = draw;

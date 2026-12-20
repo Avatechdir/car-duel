@@ -1,6 +1,7 @@
 import * as Phaser from 'phaser';
 import { GameScene } from './GameScene';
 import type { BotLevel } from '../sim/config';
+import { sound, soundLabel } from './audio';
 
 class MenuScene extends Phaser.Scene {
   private pickLevel = false;
@@ -11,6 +12,7 @@ class MenuScene extends Phaser.Scene {
 
   create() {
     this.pickLevel = false;
+    sound.setMusic('menu');
     const draw = () => {
       this.children.removeAll(true);
       const W = this.scale.width, H = this.scale.height;
@@ -22,7 +24,11 @@ class MenuScene extends Phaser.Scene {
       const button = (y: number, label: string, color: number, go: () => void) => {
         const r = this.add.rectangle(W / 2, y, bw, bh, color).setInteractive({ useHandCursor: true });
         this.add.text(W / 2, y, label, { fontFamily: 'system-ui', fontSize: font(26), color: '#fff' }).setOrigin(0.5);
-        r.on('pointerup', go);
+        r.on('pointerup', () => {
+          sound.unlock();
+          sound.click();
+          go();
+        });
       };
       let y = H * 0.32;
       if (!this.pickLevel) {
@@ -36,7 +42,18 @@ class MenuScene extends Phaser.Scene {
         button(y + 3 * (bh + gap), 'Назад', 0x3a4256, () => { this.pickLevel = false; draw(); });
         y += 4 * (bh + gap);
       }
-      this.add.text(W / 2, Math.min(H - 8, y + 4), 'Красный: A / D · Синий: ← / →\nНа телефоне: кнопки ‹ › у краёв экрана',
+      // Звук: − / вкл-выкл / +
+      const sw = Math.min(200, W * 0.4), sb = bh;
+      const sbtn = (x: number, w: number, label: string, act: () => void) => {
+        const r = this.add.rectangle(x, y, w, sb, 0x3a4256).setInteractive({ useHandCursor: true });
+        this.add.text(x, y, label, { fontFamily: 'system-ui', fontSize: font(22), color: '#fff' }).setOrigin(0.5);
+        r.on('pointerup', () => { sound.unlock(); act(); sound.click(); draw(); });
+      };
+      sbtn(W / 2 - sw / 2 - sb / 2 - 8, sb, '−', () => sound.setVolume(sound.volume - 0.1));
+      sbtn(W / 2, sw, soundLabel(), () => sound.toggleMute());
+      sbtn(W / 2 + sw / 2 + sb / 2 + 8, sb, '+', () => sound.setVolume(sound.volume + 0.1));
+      y += sb + gap;
+      if (y + 40 * k < H) this.add.text(W / 2, y + 4, 'Красный: A / D · Синий: ← / →\nНа телефоне: кнопки ‹ › у краёв экрана',
         { fontFamily: 'system-ui', fontSize: font(16), color: '#9aa4b2', align: 'center' }).setOrigin(0.5, 0);
     };
     draw();
@@ -51,5 +68,6 @@ new Phaser.Game({
   backgroundColor: '#1d2430',
   scale: { mode: Phaser.Scale.RESIZE, width: window.innerWidth, height: window.innerHeight },
   input: { activePointers: 5 },
+  audio: { noAudio: true }, // звук свой (src/game/audio.ts), второй аудиоконтекст Phaser не нужен
   scene: [MenuScene, GameScene],
 });

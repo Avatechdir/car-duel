@@ -5,6 +5,7 @@ import { Match, Mode } from '../sim/match';
 import { BotLevel, RULES } from '../sim/config';
 import { drawArena, drawBackground, drawCarBody, drawCarShadow, drawHelmet, drawSeesaw, drawWater, drawWheel, TEAM } from './art';
 import { Effects } from './effects';
+import { sound, soundLabel } from './audio';
 
 const TEAM_NAME = ['Красный', 'Синий'];
 
@@ -51,6 +52,13 @@ export class GameScene extends Phaser.Scene {
   create() {
     this.match = new Match(this.mode, this.level);
     this.fx = new Effects();
+    this.lastCount = -1;
+    this.resultSounded = false;
+    sound.setMusic('battle');
+    this.events.once('shutdown', () => {
+      sound.silenceEngines();
+      sound.waterRising(false);
+    });
     // Сцена переиспользуется Phaser'ом: тексты прошлого запуска уже уничтожены, начинаем с пустых списков.
     this.btnTexts = [];
     this.uiTexts = [];
@@ -75,9 +83,44 @@ export class GameScene extends Phaser.Scene {
       if (p.wasTouch) this.touchSeen = true;
       if (import.meta.env.DEV && p.x < 60 && p.y < 60) this.toggleDebug();
       const hit = this.uiButtons.find((b) => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h);
-      hit?.action();
+      if (hit) {
+        sound.unlock();
+        hit.action();
+        sound.click();
+      }
     });
     this.touchSeen = this.sys.game.device.input.touch;
+  }
+
+  // Звук по состоянию партии: моторы, отсчёт, исход раунда, вода, скрип качелей.
+  private lastCount = -1;
+  private resultSounded = false;
+  private updateSound(portrait: boolean) {
+    const m = this.match;
+    const live = !this.paused && !portrait && (m.phase === 'countdown' || m.phase === 'play' || m.phase === 'slowmo');
+    const maxW = (1500 * Math.PI) / 180;
+    m.cars.forEach((c, i) => {
+      const rev = Math.min(1, Math.max(...c.wheels.map((w) => Math.abs(w.getAngularVelocity()))) / maxW);
+      sound.engine(i, rev, Math.abs(m.inputs[i]), live);
+    });
+    if (m.phase === 'countdown') {
+      const n = Math.max(1, Math.ceil(((RULES.countdown - m.phaseTime) / RULES.countdown) * 3));
+      if (n !== this.lastCount) sound.countdown(n);
+      this.lastCount = n;
+      this.resultSounded = false;
+    } else if (m.phase === 'play' && this.lastCount !== 0) {
+      sound.countdown(0);
+      this.lastCount = 0;
+    }
+    if (m.result && !this.resultSounded) {
+      this.resultSounded = true;
+      if (m.result.reason === 'вода') sound.splash();
+      sound.roundEnd(m.result.loser === -1);
+    }
+    if (m.phase !== 'countdown' && m.phase !== 'play') this.lastCount = -1;
+    sound.waterRising(live && m.waterRising && m.phase === 'play');
+    const saw = m.seesaws[0];
+    if (live && saw) sound.creak(Math.abs(saw.body.getAngularVelocity()));
   }
 
   private toggleDebug() {
@@ -145,11 +188,19 @@ export class GameScene extends Phaser.Scene {
     if (!this.paused && !portrait) m.update(dt, inputs);
     if (m.arena !== arenaBefore) this.fx.reset();
     for (const e of m.events) {
-      if (e.type === 'impact') m.freeze = Math.max(m.freeze, this.fx.impact(e.x, e.y, e.strength, e.cars));
-      else if (e.type === 'bump') this.fx.bump(e.car, e.x, e.y, e.strength);
-      else this.fx.headHit(e.car, e.x, e.y);
+      if (e.type === 'impact') {
+        m.freeze = Math.max(m.freeze, this.fx.impact(e.x, e.y, e.strength, e.cars));
+        sound.impact(e.strength);
+      } else if (e.type === 'bump') {
+        this.fx.bump(e.car, e.x, e.y, e.strength);
+        sound.bump(e.strength);
+      } else {
+        this.fx.headHit(e.car, e.x, e.y);
+        sound.headHit();
+      }
     }
     m.events.length = 0;
+    this.updateSound(portrait);
     if (!this.paused && !portrait) this.fx.update(dt);
     this.layout();
     this.draw();
@@ -245,6 +296,11 @@ export class GameScene extends Phaser.Scene {
     } else if (this.paused) {
       this.uiButtons.push({ x: W / 2 - bw - 8, y: H * 0.55, w: bw, h: bh, label: 'Продолжить', action: () => (this.paused = false), primary: true });
       this.uiButtons.push({ x: W / 2 + 8, y: H * 0.55, w: bw, h: bh, label: 'Меню', action: menu });
+      // Звук: − / вкл-выкл / +
+      const sy = H * 0.55 + bh + 14, sw = Math.min(200, W * 0.3), small = bh;
+      this.uiButtons.push({ x: W / 2 - sw / 2 - small - 8, y: sy, w: small, h: bh, label: '−', action: () => sound.setVolume(sound.volume - 0.1) });
+      this.uiButtons.push({ x: W / 2 - sw / 2, y: sy, w: sw, h: bh, label: soundLabel(), action: () => sound.toggleMute() });
+      this.uiButtons.push({ x: W / 2 + sw / 2 + 8, y: sy, w: small, h: bh, label: '+', action: () => sound.setVolume(sound.volume + 0.1) });
     } else if (!portrait) {
       this.uiButtons.push({ x: W - 56, y: 8, w: 48, h: 48, label: 'II', action: () => (this.paused = true) });
     }

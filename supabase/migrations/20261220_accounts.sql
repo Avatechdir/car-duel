@@ -52,7 +52,7 @@ create policy "profiles: свой" on public.profiles for select to authenticate
 -- ——— Кошелёк, покупки, лестница, серия ———
 -- car/color/paint — что сейчас надето (null = цвет команды / родная раскраска).
 -- Серия: streak_wins побед подряд, streak_sum — их награды; банк = streak_sum × 2^(streak_wins − 1).
--- streak_open = игрок выбрал «рискнуть» и банк ждёт следующего матча с ботом.
+-- streak_open = игрок выбрал «рискнуть» и банк ждёт следующего матча с ботом или гонщиком.
 create table if not exists public.progress (
   user_id         uuid primary key references auth.users on delete cascade,
   coins           integer not null default 300 check (coins >= 0),
@@ -145,7 +145,7 @@ end $$;
 --   с ботом и на лестнице: раунд +10, победа в матче +50, за проигранный матч бонуса нет;
 --   Лёгкий ×0,5, Средний ×1, Сложный ×1,5; первый матч дня с наградой ×2;
 --   вдвоём на одном экране: +30 за матч. Матч чаще раза в 20 секунд не награждается.
--- С ботом (mode = 'bot') победа кладёт награду в банк серии, а не в кошелёк; проигрыш в открытой серии сжигает банк.
+-- С ботом и на лестнице победа кладёт награду за матч в банк серии (приз лестницы идёт сразу в кошелёк), а не в кошелёк; проигрыш в открытой серии сжигает банк.
 -- На лестнице первая победа над очередным гонщиком даёт приз и цвет-трофей и открывает следующего.
 -- Нерешённый банк (победа без «забрать» и без «рискнуть») зачисляется перед следующим матчем.
 -- Ответ: coins — зачислено сейчас, reward — награда за матч, bank и wins — банк серии,
@@ -201,7 +201,7 @@ begin
   end if;
   reward := round(reward);
 
-  if p_mode = 'bot' and won then
+  if p_mode in ('bot', 'ladder') and won then
     if not pr.streak_open then pr.streak_wins := 0; pr.streak_sum := 0; end if;
     pr.streak_wins := pr.streak_wins + 1;
     pr.streak_sum := pr.streak_sum + reward::int;
@@ -211,7 +211,7 @@ begin
       pr.streak_wins := 0;
       pr.streak_sum := 0;
     end if;
-  elsif p_mode = 'bot' then
+  elsif p_mode in ('bot', 'ladder') then
     if pr.streak_open then burned := pr.streak_sum * (1 << (pr.streak_wins - 1)); end if;
     pr.streak_wins := 0;
     pr.streak_sum := 0;

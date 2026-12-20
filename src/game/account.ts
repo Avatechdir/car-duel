@@ -93,11 +93,11 @@ function settleGuest(g: Guest, mode: MatchMode, level: BotLevel, arena: string |
   else if (mode !== 'pvp' && reward > 0 && g.bonusDay !== today()) { reward *= 2; res.bonus = true; g.bonusDay = today(); }
   g.lastMatchAt = Date.now();
   res.reward = reward;
-  if (mode === 'bot' && won) {
+  if (mode !== 'pvp' && won) {
     if (!s.open) { s.wins = 0; s.sum = 0; }
     s.wins += 1; s.sum += reward; s.open = false;
     if (s.wins >= 4) { res.coins += s.sum * 8; s.wins = 0; s.sum = 0; }
-  } else if (mode === 'bot') {
+  } else if (mode !== 'pvp') {
     if (s.open) res.burned = bankOf(s);
     s.wins = 0; s.sum = 0; s.open = false;
     res.coins += reward;

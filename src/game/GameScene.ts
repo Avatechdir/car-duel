@@ -156,11 +156,11 @@ export class GameScene extends Phaser.Scene {
     const won = this.match.score[0] > this.match.score[1];
     if (r.trophy && this.racer) lines.push(`Приз за гонщика «${this.racer.name}»: +${coinsText(r.prize)} и цвет «${colorById(r.trophy)?.name}»`);
     if (r.burned) lines.push(`Банк серии сгорел: −${coinsText(r.burned)}`);
-    if (r.wins > 0 && this.mode === 'bot' && !this.racer) {
+    if (r.wins > 0 && this.mode === 'bot') {
       lines.push(`Банк серии: ${coinsText(r.bank)} · побед подряд: ${r.wins}${day}`);
       lines.push('Ещё победа удвоит банк, проигрыш его сожжёт');
-    } else if (this.mode === 'bot' && !this.racer && won) {
-      lines.push(`Серия из 4 побед, банк ×8: +${coinsText(r.coins)}`);
+    } else if (this.mode === 'bot' && won) {
+      lines.push(`Серия из 4 побед, банк ×8: +${coinsText(r.coins - r.prize)}`);
     } else lines.push(`+${coinsText(r.coins - r.prize)}${day}`);
     return lines.join('\n');
   }
@@ -366,7 +366,7 @@ export class GameScene extends Phaser.Scene {
     const bw = Math.min(240, W * 0.4), bh = Math.max(48, Math.min(64, H * 0.12));
     this.uiButtons = [];
     const r = this.result;
-    if (m.phase === 'matchover' && m.phaseTime > 0.6 && r && r.wins > 0 && this.mode === 'bot' && !this.racer && !this.streakDecided) {
+    if (m.phase === 'matchover' && m.phaseTime > 0.6 && r && r.wins > 0 && this.mode === 'bot' && !this.streakDecided) {
       // Победа над ботом: забрать банк или рискнуть им в следующем матче. «Меню» тоже забирает банк.
       const take = () => {
         this.streakDecided = true;

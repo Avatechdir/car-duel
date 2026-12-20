@@ -35,7 +35,7 @@ export const CARS: Record<CarId, CarSpec> = {
   taksa: {
     id: 'taksa', name: 'Такса', bodyW: 4.2, bodyH: 0.6, bodyMass: 1.4, wheelR: 0.45, wheelX: [-1.6, 1.6], axleY: -0.52,
     wheelMass: [1.0, 1.4], headW: 0.7, headH: 0.62, headX: -0.55, headY: 0.78, neckY: 0.39,
-    suspHz: 8, suspDamping: 0.9, wheelTorqueK: 1, vehicleTorqueK: 1.5, livery: 'check',
+    suspHz: 8, suspDamping: 0.9, wheelTorqueK: 1, vehicleTorqueK: 1.7, livery: 'check',
   },
   utyug: {
     id: 'utyug', name: 'Утюг', bodyW: 3.6, bodyH: 0.7, bodyMass: 2.0, wheelR: 0.42, wheelX: [-1.2, 1.1], axleY: -0.55,

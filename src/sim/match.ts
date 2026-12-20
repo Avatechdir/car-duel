@@ -131,8 +131,9 @@ export class Match {
       this.pendingDeaths.push({ car: -1, reason: 'шлем о шлем' });
       return;
     }
-    if (ta?.kind === 'head') this.pendingDeaths.push({ car: ta.car!, reason: 'шлем' });
-    if (tb?.kind === 'head') this.pendingDeaths.push({ car: tb.car!, reason: 'шлем' });
+    // Касание своей же машинки не считается (страховка к фильтру столкновений в Car).
+    if (ta?.kind === 'head' && tb?.car !== ta.car) this.pendingDeaths.push({ car: ta.car!, reason: 'шлем' });
+    if (tb?.kind === 'head' && ta?.car !== tb.car) this.pendingDeaths.push({ car: tb.car!, reason: 'шлем' });
   }
 
   private setPhase(p: Phase) {

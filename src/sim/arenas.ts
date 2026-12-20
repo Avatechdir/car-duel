@@ -279,10 +279,10 @@ function waves(): Arena {
     { x: 10.6, y: -5.2 }, { x: 12.6, y: -3.4 }, { x: 13.8, y: -0.8 }, { x: 14.2, y: 2 }, { x: 13.4, y: 5 }, { x: 11, y: 7.8 },
     { x: 7, y: 9.4 }, { x: 0, y: 10 },
   ]);
-  const shelf = roundedBox(0, -0.6, 4.6, 1.1); // выше: над буграми проезжают, не цепляя шлемом
+  const shelf = roundedBox(0, 0.6, 4.6, 1.1); // высоко над буграми: проезжают, не цепляя шлемом
   return finish({
     name: 'Волны', view: DOME_VIEW, walls: r.walls, props: [shelf], chains: [r.interior, shelf],
-    floorY: -6.3, spawnX: 7.6, spawnFrom: -2, safe: [{ x: 0, y: 0 }], seesaws: [],
+    floorY: -6.3, spawnX: 8.6, spawnFrom: -2, safe: [{ x: 0, y: 1.3 }], seesaws: [],
   });
 }
 
@@ -412,10 +412,10 @@ function arch(): Arena {
   const top: V[] = [], bot: V[] = [];
   for (let i = 0; i <= 20; i++) {
     const x = -9.4 + (18.8 * i) / 20, k = x / 9.4;
-    top.push({ x, y: 2.6 - 3.9 * k * k });
-    bot.push({ x, y: 1.6 - 3.9 * k * k });
+    top.push({ x, y: 3.6 - 3.6 * k * k }); // свод на метр выше: под ним реально проехать
+    bot.push({ x, y: 2.6 - 3.6 * k * k });
   }
-  const archPoly = [...top, { x: 9.6, y: -1.8 }, ...bot.reverse(), { x: -9.6, y: -1.8 }].reverse();
+  const archPoly = [...top, { x: 9.6, y: -0.5 }, ...bot.reverse(), { x: -9.6, y: -0.5 }].reverse();
   return finish({
     name: 'Арка', tag: 'crash', view: OVAL_VIEW, walls: r.walls, props: [archPoly], chains: [r.interior, archPoly],
     floorY: -6.6, spawnX: 6.8, spawnFrom: -2, safe: [{ x: 0, y: 3.4 }], seesaws: [],
@@ -425,13 +425,13 @@ function arch(): Arena {
 function crevice(): Arena {
   // Идея арены 4 — риск края: остров из двух холмов, между ними узкая расщелина до воды. Своё: внешние края —
   // полные изгибы внутрь (за карту не вылететь), опасна только расщелина посередине: столкнуть туда соперника
-  // или провалиться самому. Щель уже машинки, с разгона её проскакивают.
+  // или провалиться самому. Щель 1 м — уже колёсной базы: прямой газ перевозит, упасть можно только от толчка.
   const xa = 10, y0 = -0.8, R = 3.0, end = 55;
   const pipe = quarterPipe(xa, y0, R, end);
   const shell = pipeShell(xa, y0, R, end, 1.0, -30);
   const last = shell[shell.length - 1];
   const half: V[] = [
-    { x: 1.3, y: -3.2 }, { x: 1.35, y: -1.2 }, { x: 1.8, y: -0.4 }, { x: 3.4, y: 0.4 }, { x: 5.4, y: 0.6 }, { x: 7.6, y: 0.0 },
+    { x: 0.5, y: -3.2 }, { x: 0.5, y: -1.1 }, { x: 0.95, y: -0.45 }, { x: 3.4, y: 0.4 }, { x: 5.4, y: 0.6 }, { x: 7.6, y: 0.0 },
     { x: 9.0, y: -0.7 }, ...pipe.slice(1), ...shell, { x: last.x - 0.6, y: last.y - 1.4 }, { x: 8.5, y: -4.8 }, { x: 4, y: -5.4 }, { x: 1.8, y: -4.4 },
   ];
   const right = half.reverse();
@@ -439,7 +439,7 @@ function crevice(): Arena {
   return finish({
     name: 'Расщелина', tag: 'crash', view: { x0: -17.5, y0: -8.5, x1: 17.5, y1: 12 }, walls: [], props: [left, right], chains: [left, right],
     floorY: -0.8, spawnX: 6.2, spawnFrom: 4, safe: [{ x: -5.2, y: 0.6 }, { x: 5.2, y: 0.6 }],
-    seesaws: [], pits: [{ x0: -1.3, x1: 1.3, jumpable: true }],
+    seesaws: [], pits: [{ x0: -0.5, x1: 0.5, jumpable: true }],
   });
 }
 
@@ -454,7 +454,7 @@ function carousel(): Arena {
   return finish({
     name: 'Карусель', tag: 'crash', view: { x0: -15.5, y0: -10.2, x1: 15.5, y1: 11.3 }, walls: r.walls, props: [], chains: [r.interior],
     floorY: -8.6, spawnX: 5, spawnFrom: -3, safe: [{ x: 0, y: 1 }],
-    seesaws: [{ x: 0, y: -1.4, shape: circle(0, 0, 2.5, 12), limit: Infinity, kind: 'drum', damping: 0.6 }],
+    seesaws: [{ x: 0, y: -0.5, shape: circle(0, 0, 2.5, 12), limit: Infinity, kind: 'drum', damping: 0.6 }], // под каруселью 3.6 м — проезд без удара шлемом
   });
 }
 
@@ -488,13 +488,14 @@ function dunes(): Arena {
 function bowls(): Arena {
   // Идея арены 10 — два островка-чаши и полка над разрывом. Слабое место оригинала — из чаши не выбраться.
   // Своё: чаши мелкие; внешний край — изгиб внутрь, внутренний — пологий трамплин к разрыву: с него прыгают
-  // через щель к сопернику или вылетают на полку над разрывом (второй уровень, единственное место высоко над водой).
+  // Щель уже машинки (1 м): прямой газ перевозит через неё, упасть можно только от толчка. Полка над щелью —
+  // второй уровень, туда залетают вылетом с внешних изгибов.
   const xa = 10.4, y0 = -1.6, R = 2.8, end = 55;
   const pipe = quarterPipe(xa, y0, R, end);
   const shell = pipeShell(xa, y0, R, end, 1.0, -30);
   const last = shell[shell.length - 1];
   const half: V[] = [
-    { x: 1.6, y: -3.4 }, { x: 1.6, y: -0.1 }, { x: 2.0, y: 0.15 }, { x: 2.6, y: 0.1 }, { x: 4.2, y: -0.8 }, { x: 6, y: -1.5 }, { x: 7.4, y: -1.7 },
+    { x: 0.5, y: -3.4 }, { x: 0.5, y: -1.0 }, { x: 0.85, y: -0.82 }, { x: 2.4, y: -1.05 }, { x: 4.4, y: -1.45 }, { x: 6, y: -1.62 }, { x: 7.4, y: -1.7 },
     { x: 9.2, y: -1.65 }, ...pipe.slice(1), ...shell, { x: last.x - 0.6, y: last.y - 1.3 }, { x: 9, y: -4.8 }, { x: 4.5, y: -5.4 }, { x: 2.2, y: -4.6 },
   ];
   const right = half.reverse();
@@ -503,21 +504,24 @@ function bowls(): Arena {
   return finish({
     name: 'Чаши', tag: 'crash', view: { x0: -17, y0: -8.5, x1: 17, y1: 12 }, walls: [], props: [left, right, shelf], chains: [left, right, shelf],
     floorY: -1.7, spawnX: 7.2, spawnFrom: 2, safe: [{ x: 0, y: 3.1 }],
-    seesaws: [], pits: [{ x0: -1.6, x1: 1.6, jumpable: true }],
+    seesaws: [], pits: [{ x0: -0.5, x1: 0.5, jumpable: true }],
   });
 }
 
 function twinSeesaws(): Arena {
   // Идея арены 15 — цепочка из двух качелей. Слабое место оригинала — много самопереворотов на двух качелях.
-  // Своё: арена обычной ширины, качели короче, ход до 16° и сильнее демпфированы — перекидывают, но не швыряют;
-  // между ними невысокий бугор-перемычка. Старт на внешних концах качелей.
+  // Своё: арена обычной ширины, качели короче и ниже, ход до 14°, сильнее демпфированы — перекидывают, но не швыряют.
+  // Под каждыми качелями ложе: под поднятый конец не подлезть и не удариться о него шлемом снизу.
+  // Между качелями невысокий бугор-перемычка. Старт на внешних концах качелей.
   const r = room(OVAL);
-  const mound = circle(0, -9.6, 3.4, 60).filter((p) => p.y > -6.85);
-  const swing = (x: number): Seesaw => ({ x, y: -4.6, shape: plank(8.6, 1.2, 0.15, 0.45), limit: (16 * Math.PI) / 180, damping: 3 });
+  const mound = circle(0, -9.6, 3.6, 60).filter((p) => p.y > -6.85);
+  const bed = (x: number) => roundedBox(x + Math.sign(x) * -0.45, -6.75, 8.0, 1.1, 0.45); // ложе до самого внутреннего конца балки
+  const swing = (x: number): Seesaw => ({ x, y: -5.2, shape: plank(7.6, 1.2, 0.15, 0.45), limit: (14 * Math.PI) / 180, damping: 3 });
+  const beds = [bed(-7), bed(7)];
   return finish({
-    name: 'Двое качелей', tag: 'crash', view: OVAL_VIEW, walls: r.walls, props: [mound], chains: [r.interior, mound],
-    floorY: -6.8, spawnX: 0, safe: [{ x: 0, y: -5.6 }], seesaws: [swing(-6.4), swing(6.4)],
-    spawns: [{ x: -8.4, y: -3.0 }, { x: 8.4, y: -3.0 }],
+    name: 'Двое качелей', tag: 'crash', view: OVAL_VIEW, walls: r.walls, props: [mound, ...beds], chains: [r.interior, mound, ...beds],
+    floorY: -6.8, spawnX: 0, safe: [{ x: 0, y: -4.5 }], seesaws: [swing(-7), swing(7)],
+    spawns: [{ x: -8.6, y: -3.55 }, { x: 8.6, y: -3.55 }],
   });
 }
 

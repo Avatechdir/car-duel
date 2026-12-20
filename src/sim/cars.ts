@@ -22,7 +22,7 @@ export interface CarSpec {
   suspHz: number;
   suspDamping: number;
   wheelTorqueK: number; // множитель силы колёс
-  vehicleTorqueK: number; // множитель вращения кузова
+  vehicleTorqueK: number; // множитель вращения кузова (подстроены прогонами баланса, см. отчёт тестировщика)
   livery: 'fire' | 'bolt' | 'stripes' | 'check';
 }
 
@@ -35,24 +35,24 @@ export const CARS: Record<CarId, CarSpec> = {
   taksa: {
     id: 'taksa', name: 'Такса', bodyW: 4.2, bodyH: 0.6, bodyMass: 1.4, wheelR: 0.45, wheelX: [-1.6, 1.6], axleY: -0.52,
     wheelMass: [1.0, 1.4], headW: 0.7, headH: 0.62, headX: -0.55, headY: 0.78, neckY: 0.39,
-    suspHz: 8, suspDamping: 0.9, wheelTorqueK: 1, vehicleTorqueK: 0.6, livery: 'check',
+    suspHz: 8, suspDamping: 0.9, wheelTorqueK: 1, vehicleTorqueK: 1.5, livery: 'check',
   },
   utyug: {
     id: 'utyug', name: 'Утюг', bodyW: 3.6, bodyH: 0.7, bodyMass: 2.0, wheelR: 0.42, wheelX: [-1.2, 1.1], axleY: -0.55,
     wheelMass: [1.2, 1.8], headW: 0.62, headH: 0.55, headX: -0.35, headY: 0.72, neckY: 0.365,
-    suspHz: 8, suspDamping: 0.9, wheelTorqueK: 0.85, vehicleTorqueK: 0.7, livery: 'bolt',
+    suspHz: 8, suspDamping: 0.9, wheelTorqueK: 1.2, vehicleTorqueK: 1.7, livery: 'bolt',
   },
   bizon: {
     // «Длинный ход подвески» — мягче пружины (5 Гц вместо 8) [на глаз].
     id: 'bizon', name: 'Бизон', bodyW: 3.3, bodyH: 0.75, bodyMass: 1.4, wheelR: 0.58, wheelX: [-1.05, 1.05], axleY: -0.6,
     wheelMass: [1.1, 1.4], headW: 0.7, headH: 0.62, headX: -0.12, headY: 0.8, neckY: 0.41,
-    suspHz: 5, suspDamping: 0.7, wheelTorqueK: 1, vehicleTorqueK: 1, livery: 'fire',
+    suspHz: 5, suspDamping: 0.7, wheelTorqueK: 0.95, vehicleTorqueK: 0.9, livery: 'fire',
   },
   blokha: {
     // «Мягкие пружины» — 5 Гц [на глаз].
     id: 'blokha', name: 'Блоха', bodyW: 2.2, bodyH: 0.7, bodyMass: 0.7, wheelR: 0.62, wheelX: [-0.8, 0.8], axleY: -0.5,
     wheelMass: [0.7, 1.0], headW: 0.76, headH: 0.68, headX: -0.3, headY: 0.75, neckY: 0.33,
-    suspHz: 5, suspDamping: 0.7, wheelTorqueK: 1, vehicleTorqueK: 1.3, livery: 'bolt',
+    suspHz: 5, suspDamping: 0.7, wheelTorqueK: 0.8, vehicleTorqueK: 0.55, livery: 'bolt',
   },
 };
 

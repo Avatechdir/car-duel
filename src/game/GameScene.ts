@@ -1,0 +1,238 @@
+// Отрисовка и ввод поверх модуля физики. Физика ничего не знает об этом файле.
+import * as Phaser from 'phaser';
+import type { PartState } from '../sim/car';
+import { Match, Mode } from '../sim/match';
+import { SEESAW } from '../sim/arenas';
+import { RULES } from '../sim/config';
+import { drawArena, drawBackground, drawCarBody, drawCarShadow, drawHelmet, drawSeesaw, drawWater, drawWheel, TEAM } from './art';
+import { Effects } from './effects';
+
+const TEAM_NAME = ['Красный', 'Синий'];
+
+interface Btn { player: number; dir: number; x: number; y: number; w: number; h: number; label: string }
+
+type P = { x: number; y: number };
+const lerpAngle = (a: number, b: number, t: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
+
+export class GameScene extends Phaser.Scene {
+  private match!: Match;
+  private mode: Mode = 'pvp';
+  private g!: Phaser.GameObjects.Graphics;
+  private ui!: Phaser.GameObjects.Graphics;
+  private scoreText!: Phaser.GameObjects.Text;
+  private centerText!: Phaser.GameObjects.Text;
+  private infoText!: Phaser.GameObjects.Text;
+  private debugText!: Phaser.GameObjects.Text;
+  private btnTexts: Phaser.GameObjects.Text[] = [];
+  private keys!: Record<string, Phaser.Input.Keyboard.Key>;
+  private showDebug = false;
+  private touchSeen = false;
+  private s = 1; // пикселей на метр
+  private ox = 0;
+  private oy = 0;
+  private buttons: Btn[] = [];
+  private pressed = new Set<Btn>();
+  private fx = new Effects();
+
+  constructor() {
+    super('game');
+  }
+
+  init(data: { mode: Mode }) {
+    this.mode = data.mode;
+  }
+
+  create() {
+    this.match = new Match(this.mode);
+    this.fx = new Effects();
+    if (import.meta.env.DEV) (window as unknown as { match: Match }).match = this.match; // для отладки из консоли
+    this.g = this.add.graphics();
+    this.ui = this.add.graphics().setDepth(10);
+    const font = { fontFamily: 'system-ui, sans-serif', color: '#ffffff' };
+    this.scoreText = this.add.text(0, 0, '', { ...font, fontSize: '34px', fontStyle: 'bold', stroke: '#000', strokeThickness: 5 }).setOrigin(0.5, 0).setDepth(20);
+    this.centerText = this.add.text(0, 0, '', { ...font, fontSize: '48px', fontStyle: 'bold', stroke: '#000', strokeThickness: 6, align: 'center' }).setOrigin(0.5).setDepth(30);
+    this.infoText = this.add.text(0, 0, '', { ...font, fontSize: '16px', stroke: '#000', strokeThickness: 3 }).setOrigin(0.5, 0).setDepth(20);
+    this.debugText = this.add.text(8, 8, '', { fontFamily: 'ui-monospace, monospace', fontSize: '13px', color: '#0b0', backgroundColor: '#000a' }).setDepth(40).setVisible(false);
+
+    const kb = this.input.keyboard!;
+    this.keys = kb.addKeys('A,D,LEFT,RIGHT,I,ESC,SPACE,ENTER') as Record<string, Phaser.Input.Keyboard.Key>;
+    kb.on('keydown-I', () => this.toggleDebug());
+    kb.on('keydown-ESC', () => this.scene.start('menu'));
+
+    this.input.addPointer(4);
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
+      if (p.wasTouch) this.touchSeen = true;
+      if (p.x < 60 && p.y < 60) this.toggleDebug();
+      if (this.match.phase === 'matchover' && this.match.phaseTime > 0.8) this.scene.restart({ mode: this.mode });
+    });
+    this.touchSeen = this.sys.game.device.input.touch;
+  }
+
+  private toggleDebug() {
+    this.showDebug = !this.showDebug;
+    this.debugText.setVisible(this.showDebug);
+  }
+
+  private layout() {
+    const W = this.scale.width, H = this.scale.height;
+    const v = this.match.arena.view;
+    this.s = Math.min(W / (v.x1 - v.x0), H / (v.y1 - v.y0));
+    this.ox = W / 2 - ((v.x0 + v.x1) / 2) * this.s;
+    this.oy = H / 2 + ((v.y0 + v.y1) / 2) * this.s;
+    const sh = this.fx.shakeOffset();
+    this.ox += sh.x * this.s;
+    this.oy += sh.y * this.s;
+
+    const bs = Math.round(Math.min(110, Math.max(70, H * 0.17), (W - 28 - 40) / 4)); // в портрете четыре кнопки должны влезть в ширину
+    const pad = 14, y = H - bs - pad;
+    this.buttons = this.mode === 'pvp'
+      ? [
+          { player: 0, dir: -1, x: pad, y, w: bs, h: bs, label: '‹' },
+          { player: 0, dir: 1, x: pad + bs + 10, y, w: bs, h: bs, label: '›' },
+          { player: 1, dir: -1, x: W - pad - 2 * bs - 10, y, w: bs, h: bs, label: '‹' },
+          { player: 1, dir: 1, x: W - pad - bs, y, w: bs, h: bs, label: '›' },
+        ]
+      : [
+          { player: 0, dir: -1, x: pad, y, w: bs, h: bs, label: '‹' },
+          { player: 0, dir: 1, x: W - pad - bs, y, w: bs, h: bs, label: '›' },
+        ];
+  }
+
+  private tx(p: P): Phaser.Math.Vector2 {
+    return new Phaser.Math.Vector2(this.ox + p.x * this.s, this.oy - p.y * this.s);
+  }
+
+  private readInputs(): number[] {
+    this.pressed.clear();
+    for (const p of this.input.manager.pointers) {
+      if (!p || !p.isDown) continue;
+      for (const b of this.buttons) if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) this.pressed.add(b);
+    }
+    const dirOf = (left: boolean, right: boolean) => (right ? 1 : 0) - (left ? 1 : 0);
+    const k = this.keys;
+    const touch = (player: number, dir: number) => [...this.pressed].some((b) => b.player === player && b.dir === dir);
+    if (this.mode === 'bot') {
+      return [dirOf(k.A.isDown || k.LEFT.isDown || touch(0, -1), k.D.isDown || k.RIGHT.isDown || touch(0, 1)), 0];
+    }
+    return [
+      dirOf(k.A.isDown || touch(0, -1), k.D.isDown || touch(0, 1)),
+      dirOf(k.LEFT.isDown || touch(1, -1), k.RIGHT.isDown || touch(1, 1)),
+    ];
+  }
+
+  update(_t: number, deltaMs: number) {
+    const m = this.match;
+    if (m.phase === 'matchover' && (this.keys.SPACE.isDown || this.keys.ENTER.isDown) && m.phaseTime > 0.8) {
+      this.scene.restart({ mode: this.mode });
+      return;
+    }
+    const dt = Math.min(deltaMs / 1000, 0.1);
+    const arenaBefore = m.arena;
+    m.update(dt, this.readInputs());
+    if (m.arena !== arenaBefore) this.fx.reset();
+    for (const e of m.events) {
+      if (e.type === 'impact') this.fx.impact(e.x, e.y, e.strength);
+      else this.fx.headHit(e.car, e.x, e.y);
+    }
+    m.events.length = 0;
+    this.fx.update(dt);
+    this.layout();
+    this.draw();
+    this.drawHud();
+  }
+
+  private draw() {
+    const g = this.g, m = this.match, W = this.scale.width, H = this.scale.height, s = this.s;
+    const t = this.time.now / 1000, tx = (p: P) => this.tx(p), a = m.alpha;
+    g.clear();
+    drawBackground(g, W, H, t);
+    drawWater(g, tx, m.waterY, m.arena.view, t, W, H);
+    drawArena(g, tx, m.arena, s);
+
+    m.curr.seesaws.forEach((cur, i) => {
+      const pr = m.prev.seesaws[i] ?? cur;
+      drawSeesaw(g, tx, { x: pr.x + (cur.x - pr.x) * a, y: pr.y + (cur.y - pr.y) * a, a: lerpAngle(pr.a, cur.a, a), length: cur.length }, SEESAW.thickness, s);
+    });
+
+    const cars = m.curr.cars.map((parts, ci) => {
+      const prev = m.prev.cars[ci] ?? parts;
+      return parts.map((cur, pi) => lerpPart(prev[pi] ?? cur, cur, a));
+    });
+    cars.forEach((parts, ci) => drawCarShadow(g, tx, parts, m.cars[ci].facing));
+    cars.forEach((parts, ci) => {
+      const f = m.cars[ci].facing;
+      const by = (k: string) => parts.filter((p) => p.kind === k);
+      by('body').forEach((p) => drawCarBody(g, tx, ci, p, f));
+      by('wheel').forEach((p) => drawWheel(g, tx, p));
+      by('head').forEach((p) => drawHelmet(g, tx, ci, p, f));
+    });
+
+    this.fx.drawSparks(g, tx, s);
+    for (const c of this.fx.crosses) {
+      const head = cars[c.car].find((p) => p.kind === 'head');
+      if (head) this.fx.drawCross(g, tx, s, head, c.age);
+    }
+    this.fx.drawFlash(g, W, H);
+
+    // Затемнение между раундами.
+    if (m.phase === 'fade') g.fillStyle(0x000000, Math.min(1, m.phaseTime / RULES.fade)).fillRect(0, 0, W, H);
+    if (m.phase === 'matchover') g.fillStyle(0x000000, 0.6).fillRect(0, 0, W, H);
+  }
+
+  private drawHud() {
+    const m = this.match, W = this.scale.width, H = this.scale.height, ui = this.ui;
+    ui.clear();
+    this.scoreText.setPosition(W / 2, 8).setText(`${m.score[0]} : ${m.score[1]}`);
+    const waterIn = Math.max(0, RULES.waterDelay - m.roundTime);
+    this.infoText.setPosition(W / 2, 50).setText(`${m.arena.name} · ${waterIn > 0 ? `вода через ${Math.ceil(waterIn)} с` : 'вода поднимается'}`);
+    ui.fillStyle(TEAM.main[0]).fillCircle(W / 2 - 60, 28, 10);
+    ui.fillStyle(TEAM.main[1]).fillCircle(W / 2 + 60, 28, 10);
+
+    let msg = '';
+    if (m.phase === 'countdown') {
+      const left = RULES.countdown - m.phaseTime;
+      msg = String(Math.max(1, Math.ceil((left / RULES.countdown) * 3)));
+    } else if (m.phase === 'play' && m.phaseTime < 0.5) msg = 'Поехали!';
+    else if ((m.phase === 'slowmo' || m.phase === 'fade') && m.result) {
+      msg = m.result.loser === -1 ? 'Ничья: шлем о шлем' : `${TEAM_NAME[1 - m.result.loser]} берёт очко\n${resultReason(m.result.reason)}`;
+    } else if (m.phase === 'matchover') {
+      const w = m.score[0] > m.score[1] ? 0 : 1;
+      const who = this.mode === 'bot' ? (w === 0 ? 'Вы победили!' : 'Победил бот') : `${TEAM_NAME[w]} победил!`;
+      msg = `${who}\n${m.score[0]} : ${m.score[1]}\n\nНажмите, чтобы сыграть ещё\nEsc — меню`;
+    }
+    this.centerText.setPosition(W / 2, H / 2).setText(msg).setFontSize(m.phase === 'matchover' ? 36 : 48);
+
+    // Сенсорные кнопки.
+    this.btnTexts.forEach((t) => t.setVisible(false));
+    if (this.touchSeen) {
+      this.buttons.forEach((b, i) => {
+        const on = this.pressed.has(b);
+        ui.fillStyle(TEAM.main[b.player], on ? 0.75 : 0.35).fillRoundedRect(b.x, b.y, b.w, b.h, 16);
+        let t = this.btnTexts[i];
+        if (!t) t = this.btnTexts[i] = this.add.text(0, 0, '', { fontFamily: 'system-ui', fontSize: '56px', color: '#fff' }).setOrigin(0.5).setDepth(15);
+        t.setVisible(true).setText(b.label).setPosition(b.x + b.w / 2, b.y + b.h / 2 - 4);
+      });
+      ui.fillStyle(0x000000, 0.25).fillRoundedRect(8, 8, 40, 40, 8);
+    }
+
+    if (this.showDebug) {
+      const lines = [`FPS ${this.game.loop.actualFps.toFixed(0)}  фаза ${m.phase}  время ${m.roundTime.toFixed(1)} с  масштаб ${m.timeScale}`];
+      m.cars.forEach((c, i) => {
+        const v = c.body.getLinearVelocity();
+        const ww = c.wheels.map((w) => ((w.getAngularVelocity() * 180) / Math.PI).toFixed(0)).join('/');
+        lines.push(`${TEAM_NAME[i].padEnd(7)} кнопка ${String(m.inputs[i]).padStart(2)}  ${c.grounded ? 'на земле' : 'в воздухе'}  ` +
+          `скорость ${v.length().toFixed(1)} м/с  наклон ${((c.tilt() * 180) / Math.PI).toFixed(0)}°  ` +
+          `кузов ${((c.body.getAngularVelocity() * 180) / Math.PI).toFixed(0)}°/с  колёса ${ww}°/с`);
+      });
+      this.debugText.setText(lines.join('\n')).setPosition(8, 80);
+    }
+  }
+}
+
+function lerpPart(a: PartState, b: PartState, t: number): PartState {
+  return { kind: b.kind, x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, a: lerpAngle(a.a, b.a, t) };
+}
+
+function resultReason(r: string): string {
+  return r === 'вода' ? 'шлем в воде' : r === 'за экраном' ? 'вылет за экран' : 'удар шлемом';
+}

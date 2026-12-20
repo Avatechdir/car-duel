@@ -1,0 +1,219 @@
+// Партия: мир planck, арена, две машинки, вода, раунды и счёт. Ничего не знает об отрисовке и вводе.
+import { Body, Box, Chain, Circle, Contact, RevoluteJoint, Vec2, World } from 'planck';
+import { Arena, buildArenas, SEESAW } from './arenas';
+import { Bot } from './bot';
+import { Car, PartState, Tag } from './car';
+import { BOT, CAR, PLAYER_MOTOR, RULES, WORLD } from './config';
+
+export type Mode = 'pvp' | 'bot';
+export type Phase = 'countdown' | 'play' | 'slowmo' | 'fade' | 'matchover';
+export interface RoundResult {
+  loser: number; // -1 = ничья
+  reason: 'шлем' | 'вода' | 'за экраном' | 'шлем о шлем';
+}
+// События для эффектов: отрисовка забирает их каждый кадр.
+export type MatchEvent =
+  | { type: 'impact'; x: number; y: number; strength: number } // машинки ударились друг о друга
+  | { type: 'headHit'; car: number; x: number; y: number }; // шлем погиб (крестик)
+
+export interface SeesawState {
+  x: number;
+  y: number;
+  a: number;
+  length: number;
+}
+export interface Snapshot {
+  cars: PartState[][];
+  seesaws: SeesawState[];
+}
+
+export class Match {
+  score = [0, 0];
+  arena!: Arena;
+  world!: World;
+  cars!: Car[];
+  seesaws: { body: Body; length: number }[] = [];
+  phase: Phase = 'countdown';
+  phaseTime = 0; // реальные секунды в текущей фазе
+  roundTime = 0; // секунды симуляции с начала игры в раунде
+  waterY = 0;
+  result: RoundResult | null = null;
+  inputs = [0, 0];
+  prev!: Snapshot;
+  curr!: Snapshot;
+  alpha = 0;
+  private acc = 0;
+  events: MatchEvent[] = [];
+  freeze = 0; // стоп-кадр после удара по шлему, реальные секунды
+  private bag: number[] = [];
+  private bot: Bot | null;
+  private pendingDeaths: { car: number; reason: RoundResult['reason'] }[] = [];
+
+  constructor(readonly mode: Mode) {
+    this.bot = mode === 'bot' ? new Bot() : null;
+    this.newRound();
+  }
+
+  private nextArena(): Arena {
+    const arenas = buildArenas(); // строится заново: у некоторых арен случайное зеркало и наклон качелей
+    if (this.bag.length === 0) {
+      this.bag = arenas.map((_, i) => i).sort(() => Math.random() - 0.5); // «мешок» без повторов [разбор]
+    }
+    return arenas[this.bag.pop()!];
+  }
+
+  private newRound() {
+    this.arena = this.nextArena();
+    this.world = new World({ gravity: Vec2(0, WORLD.gravity) });
+    const ground = this.world.createBody();
+    for (const loop of this.arena.chains) {
+      ground.createFixture({ shape: new Chain(loop.map((p) => Vec2(p.x, p.y)), true), friction: WORLD.defaultFriction, userData: { kind: 'arena' } as Tag });
+    }
+    this.seesaws = this.arena.seesaws.map((s) => {
+      const b = this.world.createBody({ type: 'dynamic', position: Vec2(s.x, s.y), angle: s.angle, angularDamping: SEESAW.angularDamping });
+      const t = SEESAW.thickness, half = s.length / 2 - t / 2;
+      const fx = { density: 1, friction: WORLD.defaultFriction, userData: { kind: 'seesaw' } as Tag };
+      b.createFixture({ shape: new Box(half, t / 2), ...fx });
+      b.createFixture({ shape: new Circle(Vec2(-half, 0), t / 2), ...fx });
+      b.createFixture({ shape: new Circle(Vec2(half, 0), t / 2), ...fx });
+      const md = { mass: 0, center: Vec2(0, 0), I: 0 };
+      b.getMassData(md);
+      b.setMassData({ mass: SEESAW.mass, center: md.center, I: (md.I * SEESAW.mass) / md.mass });
+      // В референсе ось держит заморозка позиции; шарнир к земле даёт то же самое. collideConnected: иначе качели проходят сквозь пол.
+      this.world.createJoint(new RevoluteJoint({ collideConnected: true }, ground, b, Vec2(s.x, s.y)));
+      return { body: b, length: s.length };
+    });
+    const [a, b] = this.arena.spawns;
+    this.cars = [new Car(this.world, 0, a.x, a.y, 1), new Car(this.world, 1, b.x, b.y, -1)];
+    this.world.on('begin-contact', (c: Contact) => this.onContact(c));
+    this.waterY = this.arena.floorY - RULES.waterStartBelowFloor;
+    this.roundTime = 0;
+    this.result = null;
+    this.pendingDeaths = [];
+    this.events = [];
+    this.freeze = 0;
+    this.bot?.reset();
+    this.setPhase('countdown');
+    this.acc = 0;
+    this.curr = this.snapshot();
+    this.prev = this.curr;
+  }
+
+  private onContact(c: Contact) {
+    const ta = c.getFixtureA().getUserData() as Tag;
+    const tb = c.getFixtureB().getUserData() as Tag;
+    if (ta?.car !== undefined && tb?.car !== undefined && ta.car !== tb.car) {
+      const wm = c.getWorldManifold(null);
+      const p = wm?.points[0];
+      if (wm && p) {
+        const va = c.getFixtureA().getBody().getLinearVelocityFromWorldPoint(p);
+        const vb = c.getFixtureB().getBody().getLinearVelocityFromWorldPoint(p);
+        const strength = Math.abs((va.x - vb.x) * wm.normal.x + (va.y - vb.y) * wm.normal.y);
+        this.events.push({ type: 'impact', x: p.x, y: p.y, strength });
+      }
+    }
+    if (ta?.kind === 'head' && tb?.kind === 'head') {
+      this.pendingDeaths.push({ car: -1, reason: 'шлем о шлем' });
+      return;
+    }
+    if (ta?.kind === 'head') this.pendingDeaths.push({ car: ta.car!, reason: 'шлем' });
+    if (tb?.kind === 'head') this.pendingDeaths.push({ car: tb.car!, reason: 'шлем' });
+  }
+
+  private setPhase(p: Phase) {
+    this.phase = p;
+    this.phaseTime = 0;
+  }
+
+  get timeScale(): number {
+    return this.phase === 'slowmo' || this.phase === 'fade' ? RULES.deathTimeScale : 1;
+  }
+
+  get waterRising(): boolean {
+    return this.roundTime > RULES.waterDelay;
+  }
+
+  // Вызывается каждый кадр с реальным временем кадра. inputs — направления игроков (-1/0/1).
+  update(realDt: number, inputs: number[]) {
+    this.phaseTime += realDt;
+    if (this.phase === 'matchover') return;
+
+    if (this.phase === 'countdown' && this.phaseTime >= RULES.countdown) this.setPhase('play');
+    if (this.phase === 'slowmo' && this.phaseTime >= RULES.deathSlowmo) this.setPhase('fade');
+    if (this.phase === 'fade' && this.phaseTime >= RULES.fade) {
+      if (this.score.some((s) => s >= RULES.scoreToWin)) {
+        this.setPhase('matchover');
+        return;
+      }
+      this.newRound();
+      return;
+    }
+
+    if (this.freeze > 0) {
+      this.freeze -= realDt;
+      return;
+    }
+    this.acc = Math.min(this.acc + realDt * this.timeScale, 0.25);
+    while (this.acc >= WORLD.dt) {
+      this.acc -= WORLD.dt;
+      this.prev = this.curr;
+      this.step(inputs);
+      this.curr = this.snapshot();
+    }
+    this.alpha = this.acc / WORLD.dt;
+  }
+
+  private step(inputs: number[]) {
+    const dt = WORLD.dt;
+    const canDrive = this.phase === 'play';
+    const dirs = [inputs[0] ?? 0, inputs[1] ?? 0];
+    if (this.bot) dirs[1] = this.bot.decide(this, 1, dt);
+    this.inputs = canDrive ? dirs : [0, 0];
+    this.cars.forEach((c, i) => c.drive(this.inputs[i], this.bot && i === 1 ? BOT.motor : PLAYER_MOTOR, dt));
+
+    this.world.step(dt, WORLD.velocityIterations, WORLD.positionIterations);
+    if (this.phase === 'play') this.roundTime += dt;
+    if (this.waterRising) this.waterY += RULES.waterSpeed * dt;
+
+    // Вода и вылет за экран проверяются по положению шлема.
+    const v = this.arena.view;
+    for (const car of this.cars) {
+      const p = car.head.getPosition();
+      if (p.y - CAR.headH / 2 < this.waterY) this.pendingDeaths.push({ car: car.id, reason: 'вода' });
+      const m = CAR.headW;
+      if (p.x < v.x0 - m || p.x > v.x1 + m || p.y < v.y0 - m || p.y > v.y1 + m) this.pendingDeaths.push({ car: car.id, reason: 'за экраном' });
+    }
+    this.resolveDeaths();
+  }
+
+  // Первое касание в раунде решает исход [разбор]. Обе гибели в один шаг считаем ничьей [предп.].
+  private resolveDeaths() {
+    const deaths = this.pendingDeaths;
+    this.pendingDeaths = [];
+    if (this.result || this.phase !== 'play' || deaths.length === 0) return;
+    const draw = deaths.find((d) => d.car === -1);
+    const losers = new Set(deaths.map((d) => d.car));
+    for (const car of losers.has(-1) ? [0, 1] : [...losers]) {
+      const p = this.cars[car].head.getPosition();
+      this.events.push({ type: 'headHit', car, x: p.x, y: p.y });
+    }
+    this.freeze = RULES.hitStop;
+    if (draw || losers.size > 1) {
+      this.result = { loser: -1, reason: draw ? 'шлем о шлем' : deaths[0].reason };
+    } else {
+      this.result = { loser: deaths[0].car, reason: deaths[0].reason };
+      this.score[1 - deaths[0].car]++;
+    }
+    this.setPhase('slowmo');
+  }
+
+  private snapshot(): Snapshot {
+    return {
+      cars: this.cars.map((c) => c.parts()),
+      seesaws: this.seesaws.map((s) => {
+        const p = s.body.getPosition();
+        return { x: p.x, y: p.y, a: s.body.getAngle(), length: s.length };
+      }),
+    };
+  }
+}

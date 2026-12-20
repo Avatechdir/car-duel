@@ -1,0 +1,248 @@
+// Свои арены. Принципы взяты из разбора арен оригинала, координаты не копируются:
+//  - замкнутая «капсула» ~28 × 16 м (≈ 9 длин машинки в ширину), концы почти круглые, радиус ~8 м;
+//  - вода в начале на 1–2 м ниже самого низкого пола;
+//  - в центре что-то, о что можно удариться шлемом: полка на середине высоты, горб, качели;
+//  - открытые типы: долина без потолка, острова с приподнятыми краями, два острова с разрывом;
+//  - качели 10–13 м, толщина 1.46, масса 30.
+
+export type V = { x: number; y: number };
+
+export interface Seesaw {
+  x: number;
+  y: number;
+  length: number;
+  angle: number; // начальный наклон, один конец лежит на полу
+}
+
+export interface Arena {
+  name: string;
+  view: { x0: number; y0: number; x1: number; y1: number }; // гарантированно видимая область, за ней «вылет за экран»
+  walls: V[][]; // массив стен-рамок (рисуются цветом стены)
+  props: V[][]; // полки, горбы, острова (рисуются цветом камня)
+  chains: V[][]; // замкнутые контуры для физики
+  floorY: number; // самая низкая точка пола, от неё считается старт воды
+  spawns: [V, V]; // красный слева, синий справа
+  safePoints: V[]; // высокие места, куда бот уходит от воды
+  seesaws: Seesaw[];
+  pits: { x0: number; x1: number }[]; // провалы в воду, бот к ним не едет
+}
+
+export const SEESAW = { thickness: 1.46, mass: 30, angularDamping: 0.05 }; // [разбор]
+
+const F = 60; // рамка с запасом, чтобы при любом соотношении сторон экрана стены доходили до края
+
+// Замкнутый сглаженный контур (Catmull-Rom) через контрольные точки.
+function smooth(ctrl: V[], perSeg = 6): V[] {
+  const n = ctrl.length, out: V[] = [];
+  for (let i = 0; i < n; i++) {
+    const p0 = ctrl[(i - 1 + n) % n], p1 = ctrl[i], p2 = ctrl[(i + 1) % n], p3 = ctrl[(i + 2) % n];
+    for (let s = 0; s < perSeg; s++) {
+      const t = s / perSeg, t2 = t * t, t3 = t2 * t;
+      const f = (a: number, b: number, c: number, d: number) =>
+        0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+      out.push({ x: f(p0.x, p1.x, p2.x, p3.x), y: f(p0.y, p1.y, p2.y, p3.y) });
+    }
+  }
+  return out;
+}
+
+// Правая половина внутреннего контура (от середины пола против часовой до середины потолка) → полный контур.
+function mirrorHalf(half: V[]): V[] {
+  const left = half.slice(1, -1).reverse().map((p) => ({ x: -p.x, y: p.y }));
+  return [...half, ...left];
+}
+
+// Стены вокруг внутреннего контура: две половины-рамки для отрисовки.
+function frameAround(interior: V[], topIndex: number): V[][] {
+  const right = interior.slice(0, topIndex + 1);
+  const left = interior.slice(topIndex).concat([interior[0]]);
+  return [
+    [{ x: 0, y: F }, { x: F, y: F }, { x: F, y: -F }, { x: 0, y: -F }, ...right],
+    [{ x: 0, y: F }, { x: -F, y: F }, { x: -F, y: -F }, { x: 0, y: -F }, ...left.reverse()],
+  ];
+}
+
+function room(half: V[]) {
+  const ctrl = mirrorHalf(half);
+  const per = 6;
+  const interior = smooth(ctrl, per);
+  // Сглаживание проходит через контрольные точки, поэтому середина потолка — контрольная точка half.length-1.
+  interior[0].x = 0;
+  interior[(half.length - 1) * per].x = 0;
+  return { interior, walls: frameAround(interior, (half.length - 1) * per) };
+}
+
+function roundedBox(cx: number, cy: number, w: number, h: number, r = 0.35): V[] {
+  const pts: V[] = [];
+  const corners = [
+    [cx + w / 2 - r, cy - h / 2 + r, -Math.PI / 2],
+    [cx + w / 2 - r, cy + h / 2 - r, 0],
+    [cx - w / 2 + r, cy + h / 2 - r, Math.PI / 2],
+    [cx - w / 2 + r, cy - h / 2 + r, Math.PI],
+  ];
+  for (const [x, y, a0] of corners) for (let i = 0; i <= 4; i++) {
+    const a = a0 + (i / 4) * (Math.PI / 2);
+    pts.push({ x: x + r * Math.cos(a), y: y + r * Math.sin(a) });
+  }
+  return pts;
+}
+
+function circle(cx: number, cy: number, r: number, n = 28): V[] {
+  return Array.from({ length: n }, (_, i) => ({ x: cx + r * Math.cos((i / n) * 2 * Math.PI), y: cy + r * Math.sin((i / n) * 2 * Math.PI) }));
+}
+
+// Высота твёрдого под точкой x, ниже fromY: пересечение вертикали со всеми контурами.
+function groundAt(chains: V[][], x: number, fromY: number): number {
+  let best = -Infinity;
+  for (const c of chains) for (let i = 0; i < c.length; i++) {
+    const a = c[i], b = c[(i + 1) % c.length];
+    if ((a.x - x) * (b.x - x) > 0 || a.x === b.x) continue;
+    const y = a.y + ((x - a.x) / (b.x - a.x)) * (b.y - a.y);
+    if (y < fromY && y > best) best = y;
+  }
+  return best;
+}
+
+const flip = <T extends V>(p: T): T => ({ ...p, x: -p.x });
+const randSign = () => (Math.random() < 0.5 ? 1 : -1);
+
+function finish(a: Omit<Arena, 'spawns' | 'safePoints' | 'pits'> & { spawnX: number; spawnFrom?: number; safe: V[]; pits?: Arena['pits'] }): Arena {
+  const from = a.spawnFrom ?? 0;
+  const y = (x: number) => groundAt(a.chains, x, from) + 1.15;
+  return { ...a, pits: a.pits ?? [], spawns: [{ x: -a.spawnX, y: y(-a.spawnX) }, { x: a.spawnX, y: y(a.spawnX) }], safePoints: a.safe };
+}
+
+// Профиль купола: почти круглые концы, пол пологий [на глаз по пропорциям оригинала].
+const DOME: V[] = [
+  { x: 0, y: -6.5 }, { x: 5, y: -6.3 }, { x: 9, y: -5.4 }, { x: 12, y: -3.6 }, { x: 13.8, y: -0.8 },
+  { x: 14.2, y: 2 }, { x: 13.4, y: 5 }, { x: 11, y: 7.8 }, { x: 7, y: 9.4 }, { x: 0, y: 10 },
+];
+const DOME_VIEW = { x0: -15.5, y0: -8.5, x1: 15.5, y1: 11.5 };
+
+function domeShelf(): Arena {
+  const r = room(DOME);
+  const shelf = roundedBox(0, 0.8, 9.5, 1.4);
+  return finish({
+    name: 'Купол с полкой', view: DOME_VIEW, walls: r.walls, props: [shelf], chains: [r.interior, shelf],
+    floorY: -6.5, spawnX: 9, spawnFrom: -2, safe: [{ x: 0, y: 2 }], seesaws: [],
+  });
+}
+
+function domeSteps(): Arena {
+  const r = room(DOME);
+  const s = randSign(); // лесенка то слева, то справа
+  const shelves = [roundedBox(-7.5 * s, -0.4, 4.2, 1.2), roundedBox(0, 2.6, 4.6, 1.2), roundedBox(7.5 * s, 5.4, 3.6, 1.2)];
+  return finish({
+    name: 'Лесенка', view: DOME_VIEW, walls: r.walls, props: shelves, chains: [r.interior, ...shelves],
+    floorY: -6.5, spawnX: 9, spawnFrom: -1.5, safe: [{ x: 0, y: 3.5 }], seesaws: [],
+  });
+}
+
+function hump(): Arena {
+  const r = room([
+    { x: 0, y: -6 }, { x: 3.2, y: -6 }, { x: 6, y: -5.1 }, { x: 8, y: -5.5 }, { x: 10.5, y: -4.5 },
+    { x: 12.3, y: -2.2 }, { x: 12.8, y: 1 }, { x: 12, y: 4.4 }, { x: 9.5, y: 7 }, { x: 5.5, y: 8.4 }, { x: 0, y: 8.8 },
+  ]);
+  const h = circle(0, -6.6, 2.7);
+  return finish({
+    name: 'Горб', view: { x0: -14, y0: -8, x1: 14, y1: 10.2 }, walls: r.walls, props: [h], chains: [r.interior, h],
+    floorY: -6, spawnX: 8, spawnFrom: 0, safe: [{ x: 0, y: -3.5 }], seesaws: [],
+  });
+}
+
+// Изгиб-трамплин: дуга радиуса R от пола до вертикали и дальше, загнутая внутрь арены (угол end, градусы
+// после вертикали). Машинка, разогнавшись по ней, взлетает вверх и падает обратно в арену.
+// Возвращает точки внутренней поверхности для правой стороны (x растёт к стене).
+function quarterPipe(xa: number, y0: number, R: number, end: number, n = 14): V[] {
+  const pts: V[] = [];
+  for (let i = 0; i <= n; i++) {
+    const a = ((-90 + ((90 + end) * i) / n) * Math.PI) / 180;
+    pts.push({ x: xa + R * Math.cos(a), y: y0 + R + R * Math.sin(a) });
+  }
+  return pts;
+}
+
+// Толщина трамплина: круглая губа на конце и наружная дуга (радиус R + wall) вниз до угла downTo.
+function pipeShell(xa: number, y0: number, R: number, end: number, wall: number, downTo: number): V[] {
+  const c = { x: xa, y: y0 + R }, e = (end * Math.PI) / 180;
+  const u = { x: Math.cos(e), y: Math.sin(e) }, t = { x: -Math.sin(e), y: Math.cos(e) };
+  const mid = { x: c.x + (R + wall / 2) * u.x, y: c.y + (R + wall / 2) * u.y };
+  const pts: V[] = [];
+  for (let i = 1; i < 8; i++) {
+    const f = (Math.PI * i) / 8;
+    pts.push({ x: mid.x + (wall / 2) * (-u.x * Math.cos(f) + t.x * Math.sin(f)), y: mid.y + (wall / 2) * (-u.y * Math.cos(f) + t.y * Math.sin(f)) });
+  }
+  for (let i = 0; i <= 12; i++) {
+    const a = e + ((downTo * Math.PI) / 180 - e) * (i / 12);
+    pts.push({ x: c.x + (R + wall) * Math.cos(a), y: c.y + (R + wall) * Math.sin(a) });
+  }
+  return pts;
+}
+
+// Правая половина «берега»: край у ямы, ровная площадка, трамплин.
+// bottom = -F — берег уходит под рамку, над губой стенка до верха; иначе это парящий остров с килем.
+function shore(edgeX: number, y0: number, xa: number, R: number, end: number, wall: number, bottom: number): V[] {
+  const pipe = quarterPipe(xa, y0, R, end);
+  const tip = pipe[pipe.length - 1];
+  const edge: V[] = [{ x: edgeX, y: y0 - 0.5 }, { x: edgeX + 0.15, y: y0 - 0.1 }, { x: edgeX + 0.5, y: y0 }];
+  if (bottom <= -F + 1) {
+    // Берег у рамки: от губы трамплина стенка до самого верха, вылететь вбок нельзя.
+    return [...edge, ...pipe, { x: tip.x, y: F }, { x: F, y: F }, { x: F, y: bottom }, { x: edgeX, y: bottom }].reverse();
+  }
+  const shell = pipeShell(xa, y0, R, end, wall, -40);
+  const last = shell[shell.length - 1];
+  const under = smooth([last, { x: (last.x + edgeX) / 2 + 1, y: bottom }, { x: edgeX + 0.6, y: bottom + 1.8 }, { x: edgeX, y: y0 - 0.5 }], 4)
+    .slice(1, -4);
+  return [...edge, ...pipe, ...shell, ...under].reverse(); // против часовой
+}
+
+const mirrorPoly = (poly: V[]) => poly.map(flip).reverse();
+
+function seesawPit(): Arena {
+  // Яма до воды посередине, над ней в воздухе качели на оси. Берега с трамплинами у стен.
+  const r = shore(6, -1, 12.5, 4.6, 35, 1.3, -F);
+  const l = mirrorPoly(r);
+  return finish({
+    name: 'Качели над ямой', view: { x0: -20.5, y0: -8, x1: 20.5, y1: 15 }, walls: [], props: [l, r], chains: [l, r],
+    floorY: -1, spawnX: 10, spawnFrom: 3, safe: [{ x: -10, y: -1 }, { x: 10, y: -1 }],
+    pits: [{ x0: -6, x1: 6 }],
+    // Ось в воздухе над ямой. Опущенный конец упирается в стенку ямы так, что верх балки вровень с площадкой:
+    // на неё въезжают с ходу, переезжают ось, балка перекидывается и опускается вровень с другим берегом [на глаз].
+    seesaws: [{ x: 0, y: -0.1, length: 11, angle: 0.32 * randSign() }],
+  });
+}
+
+function bowlIsland(): Arena {
+  // Парящий остров-чаша: ровное дно, трамплины на обоих концах. Края загнуты внутрь, свалиться можно только вылетев.
+  const pipeR = quarterPipe(8, -1, 4.4, 80); // дуга почти до верха: быстрая машинка разворачивается внутрь
+  const pipeL = pipeR.map(flip).reverse();
+  const inner = [...pipeL, ...pipeR];
+  const shellR = pipeShell(8, -1, 4.4, 80, 1.0, -30);
+  const lastR = shellR[shellR.length - 1];
+  const keel = [{ x: 9, y: -5 }, { x: 0, y: -6 }, { x: -9, y: -5 }];
+  const shellL = shellR.map(flip).reverse();
+  const poly = [...inner, ...shellR, { x: lastR.x - 0.6, y: lastR.y - 1.5 }, ...keel, { x: -lastR.x + 0.6, y: lastR.y - 1.5 }, ...shellL.slice(0)]
+    .slice(0, -0 || undefined);
+  // Левая губа: inner начинается с её кончика, shellL заканчивается у кончика — контур замкнут.
+  poly.reverse();
+  return finish({
+    name: 'Остров-чаша', view: { x0: -20, y0: -8.5, x1: 20, y1: 15 }, walls: [], props: [poly], chains: [poly],
+    floorY: -1, spawnX: 6, spawnFrom: 3, safe: [{ x: 0, y: -1 }], seesaws: [],
+  });
+}
+
+function twoIslands(): Arena {
+  // Два острова с трамплинами по внешним краям, разрыв посередине и полка над ним.
+  const r = shore(3.2, -1.6, 9.5, 4.2, 80, 1.2, -5.5);
+  const l = mirrorPoly(r);
+  const shelf = roundedBox(0, 3.0, 7.5, 1.2);
+  return finish({
+    name: 'Два острова', view: { x0: -19, y0: -8.5, x1: 19, y1: 14 }, walls: [], props: [l, r, shelf], chains: [l, r, shelf],
+    floorY: -1.6, spawnX: 7, spawnFrom: 0, safe: [{ x: -7, y: -1 }, { x: 7, y: -1 }],
+    seesaws: [], pits: [{ x0: -99, x1: -15 }, { x0: -3.2, x1: 3.2 }, { x0: 15, x1: 99 }],
+  });
+}
+
+export function buildArenas(): Arena[] {
+  return [domeShelf(), domeSteps(), hump(), seesawPit(), bowlIsland(), twoIslands()];
+}

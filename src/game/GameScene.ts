@@ -6,6 +6,8 @@ import { BotLevel, RULES } from '../sim/config';
 import { drawArena, drawBackground, drawSeesaw, drawDrum, drawWater, TEAM } from './art';
 import { Effects } from './effects';
 import { CarSprite } from './carSprites';
+import { emitMatchEnd } from './ladder';
+import { RACERS, racerById, type Racer } from '../sim/racers';
 import type { CarId } from '../sim/cars';
 import { engineLabel, sound, soundLabel } from './audio';
 
@@ -53,15 +55,22 @@ export class GameScene extends Phaser.Scene {
 
   private carIds: [CarId, CarId] = ['zhuk', 'zhuk'];
 
-  init(data: { mode: Mode; level?: BotLevel; arena?: string | null; cars?: [CarId, CarId] }) {
+  private racer: Racer | null = null;
+  private endSent = false;
+
+  init(data: { mode: Mode; level?: BotLevel; arena?: string | null; cars?: [CarId, CarId]; racer?: string }) {
     this.mode = data.mode;
     this.carIds = data.cars ?? ['zhuk', 'zhuk'];
+    this.racer = data.racer ? racerById(data.racer) ?? null : null;
+    this.endSent = false;
     this.level = data.level ?? 'medium';
     this.onlyArena = data.arena ?? null;
   }
 
   create() {
-    this.match = new Match(this.mode, this.level, this.onlyArena, this.carIds);
+    const r = this.racer;
+    if (r) this.carIds = [this.carIds[0], r.car];
+    this.match = new Match(this.mode, r ? r.level : this.level, this.onlyArena, this.carIds, r ? { temper: r.temper, power: r.power } : {});
     this.fx = new Effects();
     this.lastCount = -1;
     this.resultSounded = false;
@@ -77,7 +86,7 @@ export class GameScene extends Phaser.Scene {
     if (import.meta.env.DEV) (window as unknown as { match: Match }).match = this.match; // для отладки из консоли
     this.g = this.add.graphics();
     this.gTop = this.add.graphics().setDepth(8);
-    this.carSprites = this.match.carIds.map((id, i) => new CarSprite(this, id, i, i === 0 ? 1 : -1, 5));
+    this.carSprites = this.match.carIds.map((id, i) => new CarSprite(this, id, i, i === 0 ? 1 : -1, 5, i === 1 && this.racer ? this.racer.livery : undefined));
     this.ui = this.add.graphics().setDepth(10);
     const font = { fontFamily: 'system-ui, sans-serif', color: '#ffffff' };
     this.scoreText = this.add.text(0, 0, '', { ...font, fontSize: '34px', fontStyle: 'bold', stroke: '#000', strokeThickness: 5 }).setOrigin(0.5, 0).setDepth(20);
@@ -195,7 +204,7 @@ export class GameScene extends Phaser.Scene {
   update(_t: number, deltaMs: number) {
     const m = this.match;
     if (m.phase === 'matchover' && (this.keys.SPACE.isDown || this.keys.ENTER.isDown) && m.phaseTime > 0.8) {
-      this.scene.restart({ mode: this.mode, level: this.level, arena: this.onlyArena, cars: this.carIds });
+      this.scene.restart({ mode: this.mode, level: this.level, arena: this.onlyArena, cars: this.carIds, racer: this.racer?.id });
       return;
     }
     const dt = Math.min(deltaMs / 1000, 0.1);
@@ -268,7 +277,7 @@ export class GameScene extends Phaser.Scene {
     ui.clear();
     this.scoreText.setPosition(W / 2, 8).setText(`${m.score[0]} : ${m.score[1]}`);
     const waterIn = Math.max(0, RULES.waterDelay - m.roundTime);
-    this.infoText.setPosition(W / 2, 50).setText(`${m.arena.name} · ${waterIn > 0 ? `вода через ${Math.ceil(waterIn)} с` : 'вода поднимается'}`);
+    this.infoText.setPosition(W / 2, 50).setText(`${this.racer ? `против: ${this.racer.name} · ` : ''}${m.arena.name} · ${waterIn > 0 ? `вода через ${Math.ceil(waterIn)} с` : 'вода поднимается'}`);
     ui.fillStyle(TEAM.main[0]).fillCircle(W / 2 - 60, 28, 10);
     ui.fillStyle(TEAM.main[1]).fillCircle(W / 2 + 60, 28, 10);
 
@@ -281,7 +290,16 @@ export class GameScene extends Phaser.Scene {
       msg = m.result.loser === -1 ? 'Ничья: шлем о шлем' : `${TEAM_NAME[1 - m.result.loser]} берёт очко\n${resultReason(m.result.reason)}`;
     } else if (m.phase === 'matchover') {
       const w = m.score[0] > m.score[1] ? 0 : 1;
-      const who = this.mode === 'bot' ? (w === 0 ? 'Вы победили!' : 'Победил бот') : `${TEAM_NAME[w]} победил!`;
+      const foe = this.racer ? this.racer.name : 'бот';
+      const who = this.mode === 'bot' ? (w === 0 ? (this.racer ? `Победа над: ${foe}!` : 'Вы победили!') : `Победил ${foe}`) : `${TEAM_NAME[w]} победил!`;
+      if (!this.endSent) {
+        this.endSent = true;
+        emitMatchEnd({
+          mode: this.racer ? 'ladder' : this.mode, racerId: this.racer?.id, racerIndex: this.racer ? RACERS.indexOf(this.racer) : undefined,
+          level: this.mode === 'bot' ? this.match.level : undefined, won: w === 0, score: [m.score[0], m.score[1]],
+          arena: this.onlyArena, cars: [this.carIds[0], this.carIds[1]],
+        });
+      }
       msg = `${who}\n${m.score[0]} : ${m.score[1]}`;
     }
     const portrait = this.touchSeen && H > W;
@@ -291,7 +309,7 @@ export class GameScene extends Phaser.Scene {
     this.centerText.setPosition(W / 2, m.phase === 'matchover' || this.paused ? H * 0.36 : H / 2).setText(msg).setFontSize(portrait ? 30 : big);
 
     // Кнопки интерфейса: пауза в углу, на паузе и после партии «Ещё раз» / «Продолжить» и «Меню».
-    const restart = () => this.scene.restart({ mode: this.mode, level: this.level, arena: this.onlyArena, cars: this.carIds });
+    const restart = () => this.scene.restart({ mode: this.mode, level: this.level, arena: this.onlyArena, cars: this.carIds, racer: this.racer?.id });
     const menu = () => this.scene.start('menu');
     const bw = Math.min(240, W * 0.4), bh = Math.max(48, Math.min(64, H * 0.12));
     this.uiButtons = [];

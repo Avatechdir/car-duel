@@ -2,8 +2,9 @@
 // Упрощённая версия автомата из референса: выравнивание, атака, отступление, уход от воды, выход из застревания.
 import { BOT, BOT_LEVELS, BotLevel, BotParams, DEG } from './config';
 import type { Match } from './match';
+import type { Temper } from './racers';
 
-type State = 'attack' | 'retreat' | 'unstick' | 'safe';
+type State = 'attack' | 'retreat' | 'unstick' | 'safe' | 'windup';
 
 export class Bot {
   readonly p: BotParams;
@@ -16,8 +17,18 @@ export class Bot {
   private stuckTime = 0;
   private coinFlipped = false;
 
-  constructor(readonly level: BotLevel = 'medium') {
-    this.p = BOT_LEVELS[level];
+  private temperTimer = 0; // таймер приёмов характера (разгон у Акробата, ложная атака у Лисы)
+
+  // power — множитель мотора гонщика лестницы (подстройка силы по ступеням) [подобрано симуляцией].
+  constructor(readonly level: BotLevel = 'medium', readonly temper: Temper = 'normal', power = 1) {
+    const p = { ...BOT_LEVELS[level] };
+    p.motor = { ...p.motor, wheelTorque: p.motor.wheelTorque * power, vehicleTorque: p.motor.vehicleTorque * power };
+    // Характер поверх уровня сложности [на глаз].
+    if (temper === 'sleepy') Object.assign(p, { reaction: Math.max(p.reaction, 1.2), hesitate: Math.max(p.hesitate, 0.5) });
+    if (temper === 'coward') Object.assign(p, { climbFrom: 3, climbChance: 1, retreatChance: 1, nearTiltTolDeg: 30 });
+    if (temper === 'ram') Object.assign(p, { retreatChance: 0, nearTiltTolDeg: 60, farTiltTolDeg: Math.max(p.farTiltTolDeg, 35) });
+    if (temper === 'king') Object.assign(p, { climbFrom: 0, climbChance: 1 });
+    this.p = p;
   }
 
   reset() {
@@ -28,6 +39,7 @@ export class Bot {
     this.timer = 0;
     this.stuckTime = 0;
     this.coinFlipped = false;
+    this.temperTimer = 2 + Math.random() * 2;
   }
 
   // Время реакции: решение меняется не чаще раза в p.reaction секунд.
@@ -75,6 +87,35 @@ export class Bot {
       if (Math.abs(dx) > 1.5 && Math.abs(oppPos.x - pos.x) > 4) return Math.sign(dx);
     }
 
+    // 3б. Характер.
+    this.temperTimer -= dt;
+    const toOpp0 = Math.sign(oppPos.x - pos.x) || 1;
+    const oppLow = oppPos.y < pos.y - 1.5, oppDown = Math.abs(oppTilt) > 35;
+    if (this.temper === 'king') {
+      // Царь: самое высокое место арены — его; оттуда сбивает только тех, кто подобрался вплотную.
+      const high = m.arena.safePoints.reduce((a, b) => (b.y > a.y ? b : a));
+      if (Math.abs(high.x - pos.x) > 1.5 && dist > 3.5) return Math.sign(high.x - pos.x);
+      if (dist > 3.5) return 0;
+    }
+    if (this.temper === 'coward' && dist < 6 && !oppLow && !oppDown && this.state === 'attack') {
+      // Трус: близко не подпускает, пока соперник не ниже его и не опрокинулся.
+      this.state = 'retreat';
+      this.timer = 0.8;
+    }
+    if (this.temper === 'acrobat' && this.state === 'attack' && dist > 10 && this.temperTimer <= 0) {
+      // Акробат: отъезжает к своей стене и разгоняется по изгибу, чтобы прилететь сверху.
+      this.state = 'windup';
+      this.timer = 1.3;
+      this.temperTimer = 6 + Math.random() * 2;
+    }
+    if (this.temper === 'trickster' && this.state === 'attack' && dist < 6 && dist > 3 && this.temperTimer <= 0 && !oppDown) {
+      // Лиса: ложная атака — подъехала и отскочила; бьёт, когда соперник встал на дыбы.
+      this.state = 'retreat';
+      this.timer = 0.6;
+      this.temperTimer = 1.8 + Math.random();
+    }
+    if (this.state === 'windup' && this.timer > 0) return -toOpp0;
+
     // 4. Отступление: соперник рядом, наклонён сильнее и едет на нас. Монетка один раз за эпизод [разбор].
     const oppComing = Math.sign(opp.body.getLinearVelocity().x) === Math.sign(pos.x - oppPos.x);
     const shouldRetreat = Math.abs(tilt) < 20 && Math.abs(oppTilt) > Math.abs(tilt) && oppComing && dist < BOT.retreatDist
@@ -91,7 +132,7 @@ export class Bot {
 
     if (this.timer === 0) this.state = 'attack';
     const toOpp = Math.sign(oppPos.x - pos.x) || 1;
-    const dir = this.state === 'retreat' || this.state === 'unstick' ? -toOpp : toOpp;
+    const dir = this.state === 'retreat' || this.state === 'unstick' || this.state === 'windup' ? -toOpp : toOpp;
     // 5. Ямы. Узкую (jumpable) перепрыгиваем с разгона: если скорости мало — отъезжаем и разгоняемся.
     // Яму под качелями переезжаем по балке, когда наш конец не поднят. Остальные объезжаем [разбор: радиус поиска ям].
     const vx = car.body.getLinearVelocity().x;

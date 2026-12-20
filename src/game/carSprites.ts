@@ -25,8 +25,8 @@ const key = (id: CarId, part: string) => `car-${id}-${part}`;
 
 export function preloadCars(scene: Phaser.Scene) {
   for (const id of CAR_IDS) {
-    const files = ['body-p1', 'body-p2', 'head-p1', 'head-p2', 'wheel-p1', 'wheel-p2', 'arm', 'preview-p1', 'preview-p2',
-      `livery-${CARS[id].livery}-p1`, `livery-${CARS[id].livery}-p2`];
+    const files = ['body-p1', 'body-p2', 'head-p1', 'head-p2', 'wheel-p1', 'wheel-p2', 'arm', 'preview-p1', 'preview-p2'];
+    for (const lv of ['fire', 'bolt', 'stripes', 'check']) files.push(`livery-${lv}-p1`, `livery-${lv}-p2`);
     if (P[id].shock) files.push('shock');
     for (const f of files) scene.load.svg(key(id, f), `./cars/${id}/${f}.svg`, { scale: SCALE });
   }
@@ -47,7 +47,7 @@ export class CarSprite {
   private head: Phaser.GameObjects.Image;
   private p: CarParts;
 
-  constructor(scene: Phaser.Scene, readonly id: CarId, readonly player: number, readonly facing: number, depth: number) {
+  constructor(scene: Phaser.Scene, readonly id: CarId, readonly player: number, readonly facing: number, depth: number, livery = CARS[id].livery) {
     this.p = P[id];
     const pl = `p${player + 1}`;
     const img = (k: string, info: PartInfo, d: number) => {
@@ -60,7 +60,7 @@ export class CarSprite {
     this.arms = [0, 1].map(() => img('arm', this.p.arm, 0.4));
     this.shocks = this.p.shock ? [0, 1].map(() => img('shock', this.p.shock!, 0.45)) : [];
     this.body = img(`body-${pl}`, this.p.body, 0.1);
-    this.livery = img(`livery-${CARS[id].livery}-${pl}`, this.p.body, 0.2);
+    this.livery = img(`livery-${livery}-${pl}`, this.p.body, 0.2);
     this.wheels = [0, 1].map(() => img(`wheel-${pl}`, this.p.wheel, 0.3));
     this.head = img(`head-${pl}`, this.p.head, 0.5);
   }

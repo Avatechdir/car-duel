@@ -4,6 +4,8 @@ import type { BotLevel } from '../sim/config';
 import { buildArenas } from '../sim/arenas';
 import { CAR_IDS, CARS, type CarId } from '../sim/cars';
 import { preloadCars, previewKey } from './carSprites';
+import { ladderHooks, RACERS } from './ladder';
+import type { Temper } from '../sim/racers';
 import { engineLabel, sound, soundLabel } from './audio';
 
 // Событие Chrome «можно установить»: сохраняем и показываем свою кнопку в меню.
@@ -25,7 +27,13 @@ let chosenArena: string | null = null;
 // Машинки игроков (выбираются перед матчем); бот берёт случайную.
 const chosenCars: [CarId, CarId] = ['zhuk', 'zhuk'];
 // Что запустить после выбора машинки.
-let pending: { mode: 'pvp' | 'bot'; level?: BotLevel } | null = null;
+let pending: { mode: 'pvp' | 'bot'; level?: BotLevel; racer?: string } | null = null;
+// Экран лестницы: null — нет, 'list' — список, иначе id выбранного гонщика.
+let ladderView: string | null = null;
+const TEMPER_LABEL: Record<Temper, string> = {
+  normal: 'боец', sleepy: 'соня: реагирует с опозданием', coward: 'трус: держится повыше и подальше', ram: 'таран: всегда в лоб',
+  acrobat: 'акробат: прилетает сверху с изгибов', trickster: 'хитрец: ложные атаки', king: 'царь горы: занимает самое высокое место',
+};
 
 class MenuScene extends Phaser.Scene {
   private pickLevel = false;
@@ -43,6 +51,7 @@ class MenuScene extends Phaser.Scene {
     this.pickLevel = false;
     this.pickArena = false;
     pending = null;
+    ladderView = null;
     sound.setMusic('menu');
     const draw = () => {
       this.children.removeAll(true);
@@ -50,7 +59,7 @@ class MenuScene extends Phaser.Scene {
       const k = Math.min(1, H / 640, W / 480); // на маленьком экране всё мельче
       const font = (px: number) => `${Math.round(px * k)}px`;
       this.add.rectangle(0, 0, W, H, 0x1d2430).setOrigin(0);
-      if (!pending || H > 520) this.add.text(W / 2, H * 0.14, 'Car Duel', { fontFamily: 'system-ui', fontSize: font(56), fontStyle: 'bold', color: '#fff' }).setOrigin(0.5);
+      if (!ladderView && (!pending || H > 520)) this.add.text(W / 2, H * 0.14, 'Car Duel', { fontFamily: 'system-ui', fontSize: font(56), fontStyle: 'bold', color: '#fff' }).setOrigin(0.5);
       const bw = Math.min(420, W - 40), bh = Math.round(64 * k), gap = Math.round(14 * k);
       const button = (y: number, label: string, color: number, go: () => void) => {
         const r = this.add.rectangle(W / 2, y, bw, bh, color).setInteractive({ useHandCursor: true });
@@ -62,6 +71,38 @@ class MenuScene extends Phaser.Scene {
         });
       };
       let y = H * 0.32;
+      if (ladderView === 'list') {
+        // Лестница: 10 гонщиков снизу вверх по силе; закрытые — серые (открытие решает ladderHooks()).
+        this.add.text(W / 2, H * 0.08, 'Лестница гонщиков', { fontFamily: 'system-ui', fontSize: font(30), fontStyle: 'bold', color: '#fff' }).setOrigin(0.5);
+        const cols = 2, cw = Math.min(380, (W - 40) / cols - 10), ch = Math.round(Math.min(56 * k + 6, (H * 0.72) / 5 - 8));
+        RACERS.forEach((r, i) => {
+          const open = ladderHooks().isUnlocked(i);
+          const cx = W / 2 + ((i % cols) - 0.5) * (cw + 10), cy = H * 0.17 + ch / 2 + Math.floor(i / cols) * (ch + 8);
+          const card = this.add.rectangle(cx, cy, cw, ch, open ? 0x2a3242 : 0x1f2531).setStrokeStyle(1, 0x3a4256).setInteractive({ useHandCursor: open });
+          const im = this.add.image(cx - cw / 2 + ch * 0.9, cy, previewKey(r.car, 1)).setFlipX(true).setAlpha(open ? 1 : 0.3);
+          im.setScale((ch - 8) / im.height);
+          const note = ladderHooks().note?.(r, i);
+          this.add.text(cx - cw / 2 + ch * 1.9, cy - (note ? 9 : 0) * k, `${i + 1}. ${r.name}${open ? '' : ' 🔒'}`, { fontFamily: 'system-ui', fontSize: font(18), color: open ? '#fff' : '#6b7280' }).setOrigin(0, 0.5);
+          if (note) this.add.text(cx - cw / 2 + ch * 1.9, cy + 12 * k, note, { fontFamily: 'system-ui', fontSize: font(13), color: '#9aa4b2' }).setOrigin(0, 0.5);
+          if (open) card.on('pointerup', () => { sound.unlock(); sound.click(); ladderView = r.id; draw(); });
+        });
+        button(H * 0.17 + 5 * (ch + 8) + bh / 2 + 4, 'Назад', 0x3a4256, () => { ladderView = null; draw(); });
+        return;
+      }
+      if (ladderView) {
+        // Карточка соперника: машинка, имя, фраза, характер.
+        const r = RACERS.find((x) => x.id === ladderView)!;
+        const i = RACERS.indexOf(r);
+        const im = this.add.image(W / 2, H * 0.3, previewKey(r.car, 1)).setFlipX(true);
+        im.setScale(Math.min((W * 0.5) / im.width, (H * 0.28) / im.height));
+        this.add.text(W / 2, H * 0.5, `${i + 1}. ${r.name}`, { fontFamily: 'system-ui', fontSize: font(32), fontStyle: 'bold', color: '#fff' }).setOrigin(0.5);
+        this.add.text(W / 2, H * 0.5 + 34 * k, `«${r.phrase}»`, { fontFamily: 'system-ui', fontSize: font(18), fontStyle: 'italic', color: '#cbd5e1' }).setOrigin(0.5);
+        this.add.text(W / 2, H * 0.5 + 60 * k, `${CARS[r.car].name} · ${TEMPER_LABEL[r.temper]}`, { fontFamily: 'system-ui', fontSize: font(15), color: '#9aa4b2' }).setOrigin(0.5);
+        const by = H * 0.5 + 60 * k + 22 * k + bh / 2;
+        button(by, 'Выбрать машинку и в бой', 0xd08a1f, () => { pending = { mode: 'bot', level: r.level, racer: r.id }; ladderView = null; draw(); });
+        button(by + bh + gap, 'Назад', 0x3a4256, () => { ladderView = 'list'; draw(); });
+        return;
+      }
       if (pending) {
         // Выбор машинки: у каждого игрока ряд из пяти; против бота — только у игрока, бот получает случайную.
         const rows = pending.mode === 'pvp' ? 2 : 1;
@@ -84,7 +125,7 @@ class MenuScene extends Phaser.Scene {
           const p = pending!;
           pending = null;
           const bot = CAR_IDS[Math.floor(Math.random() * CAR_IDS.length)];
-          this.scene.start('game', { mode: p.mode, level: p.level, arena: chosenArena, cars: p.mode === 'pvp' ? [...chosenCars] : [chosenCars[0], bot] });
+          this.scene.start('game', { mode: p.mode, level: p.level, arena: chosenArena, racer: p.racer, cars: p.mode === 'pvp' ? [...chosenCars] : [chosenCars[0], bot] });
         });
         button(by + bh + gap, 'Назад', 0x3a4256, () => { pending = null; draw(); });
         return;
@@ -105,10 +146,11 @@ class MenuScene extends Phaser.Scene {
         return;
       }
       if (!this.pickLevel) {
-        button(y, 'Вдвоём на одном экране', 0xe5484d, () => { pending = { mode: 'pvp' }; draw(); });
-        button(y + bh + gap, 'Против бота', 0x3e8ef7, () => { this.pickLevel = true; draw(); });
-        button(y + 2 * (bh + gap), `Арена: ${chosenArena ?? 'все'}`, 0x5b4b8a, () => { this.pickArena = true; draw(); });
-        y += 3 * (bh + gap);
+        button(y, 'Лестница гонщиков', 0xd08a1f, () => { ladderView = 'list'; draw(); });
+        button(y + bh + gap, 'Вдвоём на одном экране', 0xe5484d, () => { pending = { mode: 'pvp' }; draw(); });
+        button(y + 2 * (bh + gap), 'Против бота', 0x3e8ef7, () => { this.pickLevel = true; draw(); });
+        button(y + 3 * (bh + gap), `Арена: ${chosenArena ?? 'все'}`, 0x5b4b8a, () => { this.pickArena = true; draw(); });
+        y += 4 * (bh + gap);
       } else {
         this.add.text(W / 2, y - bh * 0.75, 'Сложность бота', { fontFamily: 'system-ui', fontSize: font(22), color: '#9aa4b2' }).setOrigin(0.5);
         const levels: [string, BotLevel, number][] = [['Лёгкий', 'easy', 0x2f9e6b], ['Средний', 'medium', 0x3e8ef7], ['Сложный', 'hard', 0xb0413e]];
@@ -118,17 +160,18 @@ class MenuScene extends Phaser.Scene {
       }
       // Звук: − / вкл-выкл / +, мотор отдельно. На экране выбора сложности не показываем — не влезает на телефоне.
       if (!this.pickLevel) {
-      const sw = Math.min(200, W * 0.4), sb = bh;
+      const sw = Math.min(170, W * 0.28), sb = bh;
       const sbtn = (x: number, w: number, label: string, act: () => void) => {
         const r = this.add.rectangle(x, y, w, sb, 0x3a4256).setInteractive({ useHandCursor: true });
         this.add.text(x, y, label, { fontFamily: 'system-ui', fontSize: font(22), color: '#fff' }).setOrigin(0.5);
         r.on('pointerup', () => { sound.unlock(); act(); sound.click(); draw(); });
       };
-      sbtn(W / 2 - sw / 2 - sb / 2 - 8, sb, '−', () => sound.setVolume(sound.volume - 0.1));
-      sbtn(W / 2, sw, soundLabel(), () => sound.toggleMute());
-      sbtn(W / 2 + sw / 2 + sb / 2 + 8, sb, '+', () => sound.setVolume(sound.volume + 0.1));
-      y += sb + gap;
-      sbtn(W / 2, sw, engineLabel(), () => sound.toggleEngine());
+      // Один ряд: − | Звук N% | + | Мотор
+      const row = sb + 8 + sw + 8 + sb + 8 + sw, x0 = W / 2 - row / 2;
+      sbtn(x0 + sb / 2, sb, '−', () => sound.setVolume(sound.volume - 0.1));
+      sbtn(x0 + sb + 8 + sw / 2, sw, soundLabel(), () => sound.toggleMute());
+      sbtn(x0 + sb + 8 + sw + 8 + sb / 2, sb, '+', () => sound.setVolume(sound.volume + 0.1));
+      sbtn(x0 + row - sw / 2, sw, engineLabel(), () => sound.toggleEngine());
       y += sb + gap;
       }
       // «Установить» — когда браузер разрешил установку (Chrome на Android/ПК) и игра ещё не открыта как приложение.

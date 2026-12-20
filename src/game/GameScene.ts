@@ -8,6 +8,7 @@ import { Effects } from './effects';
 import { CarSprite } from './carSprites';
 import type { CarId } from '../sim/cars';
 import { engineLabel, sound, soundLabel } from './audio';
+import { account, coinsText, matchReward } from './account';
 
 const TEAM_NAME = ['Красный', 'Синий'];
 
@@ -65,6 +66,8 @@ export class GameScene extends Phaser.Scene {
     this.fx = new Effects();
     this.lastCount = -1;
     this.resultSounded = false;
+    this.matchRecorded = false;
+    this.rewardLine = '';
     sound.setMusic(null); // в бою музыки пока нет
     this.events.once('shutdown', () => {
       sound.silenceEngines();
@@ -108,6 +111,22 @@ export class GameScene extends Phaser.Scene {
   // Звук по состоянию партии: моторы, отсчёт, исход раунда, вода, скрип качелей.
   private lastCount = -1;
   private resultSounded = false;
+  // Итог матча записывается один раз; строка под счётом: сколько монет начислено.
+  private matchRecorded = false;
+  private rewardLine = '';
+
+  private recordMatch() {
+    const m = this.match;
+    if (m.phase !== 'matchover' || this.matchRecorded) return;
+    this.matchRecorded = true;
+    this.rewardLine = '…';
+    void account.recordMatch(this.mode, this.level, m.arena.name, m.score[0], m.score[1]).then((coins) => {
+      // Больше обычной награды — значит, сработал «первый матч дня ×2».
+      const bonus = coins !== null && coins > matchReward(this.mode, this.level, m.score[0], m.score[1], false);
+      this.rewardLine = coins === null ? 'Нет связи: монеты не начислены' : `+${coinsText(coins)}${bonus ? ' (первый матч дня ×2)' : ''}`;
+    });
+  }
+
   private updateSound(portrait: boolean) {
     const m = this.match;
     const live = !this.paused && !portrait && (m.phase === 'countdown' || m.phase === 'play' || m.phase === 'slowmo');
@@ -218,6 +237,7 @@ export class GameScene extends Phaser.Scene {
     }
     m.events.length = 0;
     this.updateSound(portrait);
+    this.recordMatch();
     if (!this.paused && !portrait) this.fx.update(dt);
     this.layout();
     this.draw();
@@ -282,7 +302,7 @@ export class GameScene extends Phaser.Scene {
     } else if (m.phase === 'matchover') {
       const w = m.score[0] > m.score[1] ? 0 : 1;
       const who = this.mode === 'bot' ? (w === 0 ? 'Вы победили!' : 'Победил бот') : `${TEAM_NAME[w]} победил!`;
-      msg = `${who}\n${m.score[0]} : ${m.score[1]}`;
+      msg = `${who}\n${m.score[0]} : ${m.score[1]}${this.rewardLine ? '\n' + this.rewardLine : ''}`;
     }
     const portrait = this.touchSeen && H > W;
     if (this.paused) msg = 'Пауза';

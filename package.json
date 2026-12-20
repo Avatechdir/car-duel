@@ -9,6 +9,7 @@
     "preview": "vite preview --host"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.1",
     "phaser": "^4.3.0",
     "planck": "^1.5.1"
   },

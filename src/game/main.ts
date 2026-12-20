@@ -5,6 +5,8 @@ import { buildArenas } from '../sim/arenas';
 import { CAR_IDS, CARS, type CarId } from '../sim/cars';
 import { preloadCars, previewKey } from './carSprites';
 import { engineLabel, sound, soundLabel } from './audio';
+import { account, coinsText } from './account';
+import { closeAccount, openAccount } from './account-ui';
 
 // Событие Chrome «можно установить»: сохраняем и показываем свою кнопку в меню.
 interface InstallPrompt extends Event { prompt(): Promise<void> }
@@ -50,6 +52,11 @@ class MenuScene extends Phaser.Scene {
       const k = Math.min(1, H / 640, W / 480); // на маленьком экране всё мельче
       const font = (px: number) => `${Math.round(px * k)}px`;
       this.add.rectangle(0, 0, W, H, 0x1d2430).setOrigin(0);
+      // Аккаунт и монеты — в правом верхнем углу, по нажатию окно входа.
+      const who = `${account.state.username ?? 'Гость'} · ${coinsText(account.state.coins)}`;
+      const chip = this.add.text(W - 12, 12, who, { fontFamily: 'system-ui', fontSize: font(20), color: '#fff', backgroundColor: '#3a4256', padding: { x: 12, y: 8 } })
+        .setOrigin(1, 0).setInteractive({ useHandCursor: true });
+      chip.on('pointerup', () => { sound.unlock(); sound.click(); openAccount(); });
       if (!pending || H > 520) this.add.text(W / 2, H * 0.14, 'Car Duel', { fontFamily: 'system-ui', fontSize: font(56), fontStyle: 'bold', color: '#fff' }).setOrigin(0.5);
       const bw = Math.min(420, W - 40), bh = Math.round(64 * k), gap = Math.round(14 * k);
       const button = (y: number, label: string, color: number, go: () => void) => {
@@ -146,8 +153,11 @@ class MenuScene extends Phaser.Scene {
     draw();
     redrawMenu = draw;
     this.scale.on('resize', draw);
+    const offAccount = account.onChange(draw);
     this.events.once('shutdown', () => {
       this.scale.off('resize', draw);
+      offAccount();
+      closeAccount();
       redrawMenu = null;
     });
   }
@@ -162,6 +172,8 @@ new Phaser.Game({
   audio: { noAudio: true }, // звук свой (src/game/audio.ts), второй аудиоконтекст Phaser не нужен
   scene: [MenuScene, GameScene],
 });
+
+void account.init();
 
 // Установка на телефон: сервис-воркер даёт запуск без сети (только в собранной версии).
 if (!import.meta.env.DEV && 'serviceWorker' in navigator) {

@@ -1,5 +1,6 @@
 // Окно аккаунта поверх игры: обычная HTML-форма, потому что на холсте Phaser нет полей ввода.
-import { account } from './account';
+import { account, coinsText } from './account';
+import { openShop } from './shop-ui';
 
 const css = `
 #acc { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; background: #0009;
@@ -14,7 +15,10 @@ const css = `
 #acc label { display: block; margin: 10px 0 4px; font-size: 14px; color: #9aa4b2; }
 #acc input { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid #4a5468; border-radius: 8px; background: #1d2430; color: #fff; font-size: 17px; }
 #acc .go { width: 100%; margin-top: 16px; padding: 12px; border: 0; border-radius: 8px; background: #2f9e6b; color: #fff; font-size: 18px; cursor: pointer; }
-#acc .go.out { background: #3a4256; }
+#acc .go.out { width: auto; margin: 14px auto 0; display: block; padding: 6px 14px; background: none; color: #9aa4b2; font-size: 15px; text-decoration: underline; }
+#acc .go.shopbtn { margin-top: 10px; background: #8a6a1f; }
+#toast { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 11; max-width: 92vw; padding: 10px 18px; border-radius: 10px;
+  background: #2f9e6bee; color: #fff; font: 16px system-ui, sans-serif; text-align: center; pointer-events: none; transition: opacity 0.4s; }
 #acc .go:disabled { opacity: 0.6; cursor: default; }
 #acc .err { min-height: 20px; margin-top: 10px; color: #ff8a8c; font-size: 14px; }
 #acc .stats { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 12px 0; font-size: 16px; }
@@ -70,13 +74,17 @@ export function openAccount() {
 function render(tab: 'in' | 'up') {
   if (!root) return;
   const s = account.state;
-  const stats = `<div class="stats"><span>Монеты</span><b>${s.coins}</b><span>Сыграно матчей</span><b>${s.played}</b><span>Побед над ботами</span><b>${s.wonVsBot}</b><span>Лестница</span><b>${s.ladder} из 10</b></div>`;
+  const stats = `<div class="stats"><span>Монеты</span><b>${s.coins}</b><span>Сыграно матчей</span><b>${s.played}</b><span>Побед над ботами</span><b>${s.wonVsBot}</b><span>Пройдено гонщиков</span><b>${s.ladder} из 10</b></div>`;
   const box = document.createElement('div');
   box.className = 'box';
   if (s.username !== null) {
-    box.innerHTML = `<button class="x" aria-label="Закрыть">×</button><h2></h2>${stats}<button class="go out">Выйти</button>`;
+    // Вошедший игрок: кто он, его кошелёк и что делать дальше — играть или в магазин; выйти — мелко внизу.
+    box.innerHTML = `<button class="x" aria-label="Закрыть">×</button><h2></h2>${stats}
+      <button class="go play">Играть</button><button class="go shopbtn">Магазин</button><button class="go out">Выйти из аккаунта</button>`;
     box.querySelector('h2')!.textContent = s.username;
-    box.querySelector<HTMLButtonElement>('.go')!.onclick = async () => { await account.signOut(); render('in'); };
+    box.querySelector<HTMLButtonElement>('.play')!.onclick = closeAccount;
+    box.querySelector<HTMLButtonElement>('.shopbtn')!.onclick = () => openShop();
+    box.querySelector<HTMLButtonElement>('.out')!.onclick = async () => { await account.signOut(); render('in'); };
   } else {
     const up = tab === 'up';
     box.innerHTML = `<button class="x" aria-label="Закрыть">×</button><h2>Вы играете гостем</h2><div>${stats}
@@ -107,11 +115,29 @@ function render(tab: 'in' | 'up') {
         err.textContent = problem;
         btn.disabled = false;
         btn.textContent = up ? 'Создать аккаунт' : 'Войти';
-      } else render('in');
+      } else {
+        // Вошли: окно закрывается, игрок в меню, короткое сообщение — кто он и что стало с прогрессом гостя.
+        closeAccount();
+        const st = account.state;
+        toast(`Вы вошли как ${st.username} · ${coinsText(st.coins)}` + (up && account.guestMoved ? '\nМонеты и покупки гостя перенесены в аккаунт' : ''));
+      }
     };
   }
   box.querySelector<HTMLButtonElement>('.x')!.onclick = closeAccount;
   root.replaceChildren(box);
   // На телефоне не открываем клавиатуру сразу — она закроет половину окна.
   if (matchMedia('(pointer: fine)').matches) box.querySelector<HTMLInputElement>('input')?.focus();
+}
+
+// Всплывающее сообщение сверху на несколько секунд.
+function toast(text: string) {
+  document.getElementById('toast')?.remove();
+  const t = document.createElement('div');
+  t.id = 'toast';
+  t.setAttribute('role', 'status');
+  t.style.whiteSpace = 'pre-line';
+  t.textContent = text;
+  document.body.append(t);
+  setTimeout(() => (t.style.opacity = '0'), 3500);
+  setTimeout(() => t.remove(), 4000);
 }

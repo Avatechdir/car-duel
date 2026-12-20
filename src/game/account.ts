@@ -137,6 +137,7 @@ function authMessage(e: AuthError | Error): string {
 
 class Account {
   state: AccountState = guestState(loadGuest());
+  guestMoved = false; // при последней регистрации гостевой прогресс перенесён в аккаунт
   private listeners = new Set<() => void>();
 
   onChange(f: () => void) {
@@ -207,7 +208,11 @@ class Account {
       p_coins: g.coins + bankOf(g.streak), p_owned: g.owned, p_car: g.car, p_color: g.color, p_paint: g.paint,
       p_matches: g.matches, p_ladder: g.ladder,
     });
-    if (!claim.error) saveGuest(freshGuest());
+    if (!claim.error) {
+      // Было что переносить: монеты сверх стартовых, покупки или сыгранные матчи.
+      this.guestMoved = g.coins + bankOf(g.streak) !== START_COINS || g.owned.length > 1 || g.matches.length > 0;
+      saveGuest(freshGuest());
+    }
     await this.refresh();
     return null;
   }

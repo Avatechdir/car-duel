@@ -4,13 +4,13 @@ import type { BotLevel } from '../sim/config';
 import { buildArenas } from '../sim/arenas';
 import { CAR_IDS, CARS, type CarId } from '../sim/cars';
 import { preloadCars, previewKey } from './carSprites';
-import { ladderHooks, RACERS } from './ladder';
+import { ladderHooks, RACERS, setLadderHooks } from './ladder';
 import type { Temper } from '../sim/racers';
 import { engineLabel, sound, soundLabel } from './audio';
-import { account, coinsText } from './account';
+import { account, coinsText, ladderPrize, TROPHY_IDS } from './account';
 import { closeAccount, openAccount } from './account-ui';
 import { openShop } from './shop-ui';
-import { CAR_PRICE, COLORS, PAINTS, TEAM_LOOK, type Livery } from './shopCatalog';
+import { CAR_PRICE, COLORS, PAINTS, TEAM_LOOK, colorById, type Livery } from './shopCatalog';
 
 // Событие Chrome «можно установить»: сохраняем и показываем свою кнопку в меню.
 interface InstallPrompt extends Event { prompt(): Promise<void> }
@@ -24,6 +24,13 @@ window.addEventListener('beforeinstallprompt', (e) => {
 window.addEventListener('appinstalled', () => {
   installPrompt = null;
   redrawMenu?.();
+});
+
+// Лестница: открыты побеждённые гонщики и следующий; под каждым — приз или «пройден».
+setLadderHooks({
+  isUnlocked: (i) => i <= account.state.ladder,
+  note: (_r, i) => (i < account.state.ladder ? '✓ пройден'
+    : `приз: ${coinsText(ladderPrize(i))} и цвет «${colorById(TROPHY_IDS[i])?.name}»`),
 });
 
 // Арена для проверки: выбирается в меню, null — все по очереди.

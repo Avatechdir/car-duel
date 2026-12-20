@@ -55,7 +55,7 @@ export function openAccount() {
 function render(tab: 'in' | 'up') {
   if (!root) return;
   const s = account.state;
-  const stats = `<div class="stats"><span>Монеты</span><b>${s.coins}</b><span>Сыграно матчей</span><b>${s.played}</b><span>Побед над ботом</span><b>${s.wonVsBot}</b></div>`;
+  const stats = `<div class="stats"><span>Монеты</span><b>${s.coins}</b><span>Сыграно матчей</span><b>${s.played}</b><span>Побед над ботами</span><b>${s.wonVsBot}</b><span>Лестница</span><b>${s.ladder} из 10</b></div>`;
   const box = document.createElement('div');
   box.className = 'box';
   if (s.username !== null) {

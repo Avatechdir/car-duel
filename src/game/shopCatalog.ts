@@ -19,6 +19,21 @@ export const COLORS: { id: string; name: string; hex: string }[] = [
 ];
 export const COLOR_PRICE = 100;
 
+// Цвета-трофеи лестницы: по одному за каждого гонщика (порядок как в src/sim/racers.ts), не продаются.
+export const TROPHIES: { id: string; name: string; hex: string }[] = [
+  { id: 't-mint', name: 'Мятный', hex: '#6fe3b0' },
+  { id: 't-caramel', name: 'Карамель', hex: '#c98a4b' },
+  { id: 't-lavender', name: 'Лаванда', hex: '#c3b1f5' },
+  { id: 't-bordeaux', name: 'Бордо', hex: '#8e1f3a' },
+  { id: 't-copper', name: 'Медь', hex: '#b5562a' },
+  { id: 't-lime', name: 'Лайм', hex: '#a6e22e' },
+  { id: 't-granite', name: 'Гранит', hex: '#6f7480' },
+  { id: 't-gold', name: 'Золото', hex: '#d4a72c' },
+  { id: 't-raspberry', name: 'Малина', hex: '#d81b60' },
+  { id: 't-chrome', name: 'Хром', hex: '#b8c2cc' },
+];
+export const colorById = (id: string | null) => [...COLORS, ...TROPHIES].find((c) => c.id === id);
+
 // Раскраски. null = родная раскраска машинки (у каждой своя, бесплатно).
 export const PAINTS: { id: Livery; name: string; price: number }[] = [
   { id: 'stripes', name: 'Полосы', price: 150 },
@@ -30,6 +45,7 @@ export const PAINTS: { id: Livery; name: string; price: number }[] = [
 export function priceOf(item: string): number {
   if (item in CAR_PRICE) return CAR_PRICE[item as CarId];
   if (COLORS.some((c) => c.id === item)) return COLOR_PRICE;
+  if (TROPHIES.some((c) => c.id === item)) return Infinity; // трофей не продаётся
   return PAINTS.find((p) => p.id === item)?.price ?? Infinity;
 }
 
@@ -61,7 +77,7 @@ function toHex([h, s, l]: HSL): string {
 const clamp = (v: number) => Math.min(1, Math.max(0, v));
 
 export function recolorBody(svg: string, player: number, colorId: string): string {
-  const target = COLORS.find((c) => c.id === colorId);
+  const target = colorById(colorId);
   if (!target) return svg;
   const shades = TEAM_SHADES[player];
   const [, ms, ml] = toHsl(shades.main), [th, ts, tl] = toHsl(target.hex);

@@ -6,12 +6,12 @@ import { BotLevel, RULES } from '../sim/config';
 import { drawArena, drawBackground, drawSeesaw, drawDrum, drawWater, TEAM } from './art';
 import { Effects } from './effects';
 import { CarSprite, loadBodyColor } from './carSprites';
-import { TEAM_LOOK, type Look } from './shopCatalog';
+import { colorById, TEAM_LOOK, type Look } from './shopCatalog';
 import { emitMatchEnd } from './ladder';
 import { RACERS, racerById, type Racer } from '../sim/racers';
 import type { CarId } from '../sim/cars';
 import { engineLabel, sound, soundLabel } from './audio';
-import { account, coinsText, matchReward } from './account';
+import { account, coinsText, type MatchResult } from './account';
 
 const TEAM_NAME = ['Красный', 'Синий'];
 
@@ -85,6 +85,8 @@ export class GameScene extends Phaser.Scene {
     this.resultSounded = false;
     this.matchRecorded = false;
     this.rewardLine = '';
+    this.result = null;
+    this.streakDecided = false;
     sound.setMusic(null); // в бою музыки пока нет
     this.events.once('shutdown', () => {
       sound.silenceEngines();
@@ -102,6 +104,7 @@ export class GameScene extends Phaser.Scene {
     const font = { fontFamily: 'system-ui, sans-serif', color: '#ffffff' };
     this.scoreText = this.add.text(0, 0, '', { ...font, fontSize: '34px', fontStyle: 'bold', stroke: '#000', strokeThickness: 5 }).setOrigin(0.5, 0).setDepth(20);
     this.centerText = this.add.text(0, 0, '', { ...font, fontSize: '48px', fontStyle: 'bold', stroke: '#000', strokeThickness: 6, align: 'center' }).setOrigin(0.5).setDepth(30);
+    this.rewardText = this.add.text(0, 0, '', { ...font, fontSize: '20px', color: '#ffd45a', stroke: '#000', strokeThickness: 4, align: 'center' }).setOrigin(0.5, 1).setDepth(30);
     this.infoText = this.add.text(0, 0, '', { ...font, fontSize: '16px', stroke: '#000', strokeThickness: 3 }).setOrigin(0.5, 0).setDepth(20);
     this.debugText = this.add.text(8, 8, '', { fontFamily: 'ui-monospace, monospace', fontSize: '13px', color: '#0b0', backgroundColor: '#000a' }).setDepth(40).setVisible(false);
 
@@ -128,20 +131,38 @@ export class GameScene extends Phaser.Scene {
   // Звук по состоянию партии: моторы, отсчёт, исход раунда, вода, скрип качелей.
   private lastCount = -1;
   private resultSounded = false;
-  // Итог матча записывается один раз; строка под счётом: сколько монет начислено.
+  // Итог матча записывается один раз (монеты, банк серии, приз лестницы); строки о нём — под счётом.
   private matchRecorded = false;
   private rewardLine = '';
+  private result: MatchResult | null = null;
+  private streakDecided = false; // после победы над ботом выбрано «забрать» или «рискнуть»
+  private rewardText!: Phaser.GameObjects.Text;
 
   private recordMatch() {
     const m = this.match;
     if (m.phase !== 'matchover' || this.matchRecorded) return;
     this.matchRecorded = true;
     this.rewardLine = '…';
-    void account.recordMatch(this.mode, this.level, m.arena.name, m.score[0], m.score[1]).then((coins) => {
-      // Больше обычной награды — значит, сработал «первый матч дня ×2».
-      const bonus = coins !== null && coins > matchReward(this.mode, this.level, m.score[0], m.score[1], false);
-      this.rewardLine = coins === null ? 'Нет связи: монеты не начислены' : `+${coinsText(coins)}${bonus ? ' (первый матч дня ×2)' : ''}`;
+    const racer = this.racer ? RACERS.indexOf(this.racer) : null;
+    void account.recordMatch(this.racer ? 'ladder' : this.mode, this.level, m.arena.name, m.score[0], m.score[1], racer).then((r) => {
+      this.result = r;
+      this.rewardLine = r ? this.describe(r) : 'Нет связи: монеты не начислены';
     });
+  }
+
+  private describe(r: MatchResult): string {
+    const lines: string[] = [];
+    const day = r.bonus ? ' (первый матч дня ×2)' : '';
+    const won = this.match.score[0] > this.match.score[1];
+    if (r.trophy && this.racer) lines.push(`Приз за гонщика «${this.racer.name}»: +${coinsText(r.prize)} и цвет «${colorById(r.trophy)?.name}»`);
+    if (r.burned) lines.push(`Банк серии сгорел: −${coinsText(r.burned)}`);
+    if (r.wins > 0 && this.mode === 'bot' && !this.racer) {
+      lines.push(`Банк серии: ${coinsText(r.bank)} · побед подряд: ${r.wins}${day}`);
+      lines.push('Ещё победа удвоит банк, проигрыш его сожжёт');
+    } else if (this.mode === 'bot' && !this.racer && won) {
+      lines.push(`Серия из 4 побед, банк ×8: +${coinsText(r.coins)}`);
+    } else lines.push(`+${coinsText(r.coins - r.prize)}${day}`);
+    return lines.join('\n');
   }
 
   private updateSound(portrait: boolean) {
@@ -328,20 +349,36 @@ export class GameScene extends Phaser.Scene {
           arena: this.onlyArena, cars: [this.carIds[0], this.carIds[1]],
         });
       }
-      msg = `${who}\n${m.score[0]} : ${m.score[1]}${this.rewardLine ? '\n' + this.rewardLine : ''}`;
+      msg = `${who}\n${m.score[0]} : ${m.score[1]}`;
     }
     const portrait = this.touchSeen && H > W;
     if (this.paused) msg = 'Пауза';
     if (portrait) msg = 'Поверните телефон\nгоризонтально';
     const big = Math.round(Math.max(28, Math.min(48, H * 0.09)));
-    this.centerText.setPosition(W / 2, m.phase === 'matchover' || this.paused ? H * 0.36 : H / 2).setText(msg).setFontSize(portrait ? 30 : big);
+    this.centerText.setPosition(W / 2, m.phase === 'matchover' || this.paused ? H * 0.3 : H / 2).setText(msg).setFontSize(portrait ? 30 : big);
+    // Монеты, банк серии и приз — мелкими строками над кнопками.
+    this.rewardText.setPosition(W / 2, H * 0.55 - 10).setFontSize(Math.round(Math.max(14, Math.min(20, H * 0.034))))
+      .setText(m.phase === 'matchover' && !this.paused && !portrait ? this.rewardLine : '');
 
     // Кнопки интерфейса: пауза в углу, на паузе и после партии «Ещё раз» / «Продолжить» и «Меню».
     const restart = () => this.scene.restart({ mode: this.mode, level: this.level, arena: this.onlyArena, cars: this.carIds, looks: this.looks, racer: this.racer?.id });
     const menu = () => this.scene.start('menu');
     const bw = Math.min(240, W * 0.4), bh = Math.max(48, Math.min(64, H * 0.12));
     this.uiButtons = [];
-    if (m.phase === 'matchover' && m.phaseTime > 0.6) {
+    const r = this.result;
+    if (m.phase === 'matchover' && m.phaseTime > 0.6 && r && r.wins > 0 && this.mode === 'bot' && !this.racer && !this.streakDecided) {
+      // Победа над ботом: забрать банк или рискнуть им в следующем матче. «Меню» тоже забирает банк.
+      const take = () => {
+        this.streakDecided = true;
+        void account.streakTake().then((got) => (this.rewardLine = `+${coinsText(got)} в кошелёк`));
+      };
+      this.uiButtons.push({ x: W / 2 - bw - 8, y: H * 0.55, w: bw, h: bh, label: `Забрать ${r.bank}`, action: take, primary: true });
+      this.uiButtons.push({ x: W / 2 + 8, y: H * 0.55, w: bw, h: bh, label: 'Рискнуть ×2', action: () => {
+        this.streakDecided = true;
+        void account.streakRisk().then(restart);
+      } });
+      this.uiButtons.push({ x: W / 2 - bw / 2, y: H * 0.55 + bh + 10, w: bw, h: bh, label: 'Меню', action: () => { take(); menu(); } });
+    } else if (m.phase === 'matchover' && m.phaseTime > 0.6) {
       this.uiButtons.push({ x: W / 2 - bw - 8, y: H * 0.55, w: bw, h: bh, label: 'Ещё раз', action: restart, primary: true });
       this.uiButtons.push({ x: W / 2 + 8, y: H * 0.55, w: bw, h: bh, label: 'Меню', action: menu });
     } else if (this.paused) {

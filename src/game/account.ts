@@ -1,9 +1,8 @@
 // Аккаунт игрока: гость (всё на этом устройстве) или вход по имени и паролю (Supabase).
-// Монеты и покупки аккаунта меняются только на сервере (supabase/migrations), здесь — запросы к нему.
-// Гость считает награду сам по тем же правилам (matchReward) и хранит её в localStorage.
+// Монеты, покупки, лестница и серия аккаунта меняются только на сервере (supabase/migrations), здесь — запросы к нему.
+// Гость считает всё сам по тем же правилам (settleGuest повторяет record_match) и хранит в localStorage.
 import { createClient, type AuthError } from '@supabase/supabase-js';
 import type { BotLevel } from '../sim/config';
-import type { Mode } from '../sim/match';
 import { priceOf } from './shopCatalog';
 
 const supabase = createClient('https://eonqtafobcaoplrvhrcv.supabase.co', 'sb_publishable_kJmDpE_jUHZAxnn5ppPZoA_bbMRq6-R');
@@ -12,14 +11,35 @@ const GUEST_KEY = 'car-duel-guest';
 // Стартовая сумма нового игрока. На сервере она же — default у progress.coins в supabase/migrations.
 export const START_COINS = 300;
 
-interface GuestMatch { mode: Mode; level: BotLevel | null; arena: string | null; my: number; their: number; won: boolean | null; at: string }
-interface Wallet { coins: number; owned: string[]; car: string; color: string | null; paint: string | null }
-interface Guest extends Wallet { bonusDay: string | null; matches: GuestMatch[] }
+export type MatchMode = 'bot' | 'pvp' | 'ladder';
+
+// Лестница (как ladder_racer на сервере): гонщики 0–2 лёгкие, 3–5 средние, 6–9 сложные;
+// за первую победу над гонщиком i — 100 + 50·i монет и его цвет-трофей (TROPHIES[i] в shopCatalog).
+export const ladderLevel = (i: number): BotLevel => (i < 3 ? 'easy' : i < 6 ? 'medium' : 'hard');
+export const ladderPrize = (i: number) => 100 + 50 * i;
+export const TROPHY_IDS = ['t-mint', 't-caramel', 't-lavender', 't-bordeaux', 't-copper', 't-lime', 't-granite', 't-gold', 't-raspberry', 't-chrome'];
+
+interface GuestMatch { mode: MatchMode; level: BotLevel | null; arena: string | null; my: number; their: number; won: boolean | null; racer: number | null; at: string }
+interface Streak { wins: number; sum: number; open: boolean }
+interface Wallet { coins: number; owned: string[]; car: string; color: string | null; paint: string | null; ladder: number; streak: Streak }
+interface Guest extends Wallet { bonusDay: string | null; lastMatchAt: number; matches: GuestMatch[] }
 
 export interface AccountState extends Wallet {
   username: string | null; // null — гость
   played: number;
   wonVsBot: number;
+}
+
+// Итог матча для экрана после партии.
+export interface MatchResult {
+  coins: number; // зачислено в кошелёк сейчас
+  reward: number; // награда за сам матч (у победы над ботом — ушла в банк серии)
+  bank: number; // банк серии после матча (0 — серии нет)
+  wins: number; // побед подряд в серии
+  burned: number; // сгоревший банк
+  prize: number; // приз лестницы
+  trophy: string | null;
+  bonus: boolean; // сработал «первый матч дня ×2»
 }
 
 // 1 монета, 2 монеты, 5 монет.
@@ -30,17 +50,18 @@ export function coinsText(n: number): string {
 }
 
 const today = () => new Date().toISOString().slice(0, 10); // день по UTC, как current_date на сервере
+export const bankOf = (s: Streak) => (s.wins > 0 ? s.sum * 2 ** (s.wins - 1) : 0);
 
-// Награда за матч. Те же правила, что в record_match на сервере.
-export function matchReward(mode: Mode, level: BotLevel, my: number, their: number, firstToday: boolean): number {
-  if (mode !== 'bot') return 30;
+// Награда за матч без бонуса дня: раунд +10, победа +50; Лёгкий ×0,5, Средний ×1, Сложный ×1,5; вдвоём +30.
+export function matchReward(mode: MatchMode, level: BotLevel, my: number, their: number): number {
+  if (mode === 'pvp') return 30;
   const base = my * 10 + (my > their ? 50 : 0);
-  const mult = level === 'easy' ? 0.5 : level === 'hard' ? 1.5 : 1;
-  return Math.round(base * mult * (firstToday ? 2 : 1));
+  return Math.round(base * (level === 'easy' ? 0.5 : level === 'hard' ? 1.5 : 1));
 }
 
 function freshGuest(): Guest {
-  return { coins: START_COINS, owned: ['zhuk'], car: 'zhuk', color: null, paint: null, bonusDay: null, matches: [] };
+  return { coins: START_COINS, owned: ['zhuk'], car: 'zhuk', color: null, paint: null, ladder: 0, streak: { wins: 0, sum: 0, open: false },
+    bonusDay: null, lastMatchAt: 0, matches: [] };
 }
 
 function loadGuest(): Guest {
@@ -55,9 +76,44 @@ const saveGuest = (g: Guest) => localStorage.setItem(GUEST_KEY, JSON.stringify(g
 
 function guestState(g: Guest): AccountState {
   return {
-    username: null, coins: g.coins, owned: g.owned, car: g.car, color: g.color, paint: g.paint,
-    played: g.matches.length, wonVsBot: g.matches.filter((m) => m.mode === 'bot' && m.won).length,
+    username: null, coins: g.coins, owned: g.owned, car: g.car, color: g.color, paint: g.paint, ladder: g.ladder, streak: g.streak,
+    played: g.matches.length, wonVsBot: g.matches.filter((m) => m.mode !== 'pvp' && m.won).length,
   };
+}
+
+// Тот же расчёт, что record_match на сервере, — для гостя.
+function settleGuest(g: Guest, mode: MatchMode, level: BotLevel, arena: string | null, my: number, their: number, racer: number | null): MatchResult {
+  const res: MatchResult = { coins: 0, reward: 0, bank: 0, wins: 0, burned: 0, prize: 0, trophy: null, bonus: false };
+  const s = g.streak;
+  if (mode === 'ladder') level = ladderLevel(racer ?? 0);
+  if (s.wins > 0 && !s.open) { res.coins += bankOf(s); s.wins = 0; s.sum = 0; }
+  const won = my > their;
+  let reward = matchReward(mode, level, my, their);
+  if (Date.now() - g.lastMatchAt < 20_000) reward = 0; // как на сервере: чаще раза в 20 с не награждаем
+  else if (mode !== 'pvp' && reward > 0 && g.bonusDay !== today()) { reward *= 2; res.bonus = true; g.bonusDay = today(); }
+  g.lastMatchAt = Date.now();
+  res.reward = reward;
+  if (mode === 'bot' && won) {
+    if (!s.open) { s.wins = 0; s.sum = 0; }
+    s.wins += 1; s.sum += reward; s.open = false;
+    if (s.wins >= 4) { res.coins += s.sum * 8; s.wins = 0; s.sum = 0; }
+  } else if (mode === 'bot') {
+    if (s.open) res.burned = bankOf(s);
+    s.wins = 0; s.sum = 0; s.open = false;
+    res.coins += reward;
+  } else res.coins += reward;
+  if (mode === 'ladder' && won && racer === g.ladder) {
+    res.prize = ladderPrize(racer);
+    res.trophy = TROPHY_IDS[racer];
+    res.coins += res.prize;
+    g.ladder += 1;
+    if (!g.owned.includes(res.trophy)) g.owned = [...g.owned, res.trophy];
+  }
+  g.coins += res.coins;
+  res.bank = bankOf(s);
+  res.wins = s.wins;
+  g.matches.push({ mode, level: mode === 'pvp' ? null : level, arena, my, their, won: mode === 'pvp' ? null : won, racer, at: new Date().toISOString() });
+  return res;
 }
 
 // Имя превращается во внутренний адрес почты: hex от UTF-8, чтобы подходили и русские имена.
@@ -92,6 +148,20 @@ class Account {
     this.listeners.forEach((f) => f());
   }
 
+  private get guest() {
+    return this.state.username === null;
+  }
+
+  // Изменить гостя на устройстве и показать новое состояние.
+  private withGuest<T>(f: (g: Guest) => T): T {
+    const g = loadGuest();
+    const out = f(g);
+    saveGuest(g);
+    this.state = guestState(g);
+    this.emit();
+    return out;
+  }
+
   // При запуске: если на устройстве сохранён вход — подтягиваем кошелёк с сервера.
   async init() {
     const { data } = await supabase.auth.getSession();
@@ -109,21 +179,23 @@ class Account {
     const uid = session.user.id;
     const [profile, progress, played, won] = await Promise.all([
       supabase.from('profiles').select('username').eq('id', uid).single(),
-      supabase.from('progress').select('coins, owned, car, color, paint').eq('user_id', uid).single(),
+      supabase.from('progress').select('coins, owned, car, color, paint, ladder, streak_wins, streak_sum, streak_open').eq('user_id', uid).single(),
       supabase.from('matches').select('id', { count: 'exact', head: true }),
-      supabase.from('matches').select('id', { count: 'exact', head: true }).eq('mode', 'bot').eq('won', true),
+      supabase.from('matches').select('id', { count: 'exact', head: true }).neq('mode', 'pvp').eq('won', true),
     ]);
     const username = profile.data?.username ?? (session.user.user_metadata.username as string | undefined) ?? '…';
+    const p = progress.data;
     // Без связи показываем имя и последний известный кошелёк.
-    const w = progress.data ?? this.state;
     this.state = {
-      username, coins: w.coins, owned: w.owned, car: w.car, color: w.color, paint: w.paint,
-      played: played.count ?? this.state.played, wonVsBot: won.count ?? this.state.wonVsBot,
+      ...this.state,
+      ...(p ? { coins: p.coins, owned: p.owned, car: p.car, color: p.color, paint: p.paint, ladder: p.ladder,
+        streak: { wins: p.streak_wins, sum: p.streak_sum, open: p.streak_open } } : {}),
+      username, played: played.count ?? this.state.played, wonVsBot: won.count ?? this.state.wonVsBot,
     };
     this.emit();
   }
 
-  // Регистрация: аккаунт, затем перенос гостевых монет, покупок и матчей; гость на устройстве обнуляется.
+  // Регистрация: аккаунт, затем перенос гостевых монет (с банком серии), покупок, лестницы и матчей; гость обнуляется.
   async signUp(name: string, password: string): Promise<string | null> {
     if (!NAME_RULE.test(name.trim())) return 'Имя: от 3 до 16 букв или цифр, можно _ и -';
     if (password.length < 6) return 'Пароль: не меньше 6 символов';
@@ -132,7 +204,8 @@ class Account {
     if (!data.session) return 'Аккаунт создан, но вход не выполнен: в Supabase включено подтверждение почты';
     const g = loadGuest();
     const claim = await supabase.rpc('claim_guest', {
-      p_coins: g.coins, p_owned: g.owned, p_car: g.car, p_color: g.color, p_paint: g.paint, p_matches: g.matches,
+      p_coins: g.coins + bankOf(g.streak), p_owned: g.owned, p_car: g.car, p_color: g.color, p_paint: g.paint,
+      p_matches: g.matches, p_ladder: g.ladder,
     });
     if (!claim.error) saveGuest(freshGuest());
     await this.refresh();
@@ -157,13 +230,8 @@ class Account {
     const price = priceOf(item);
     if (this.state.owned.includes(item)) return null;
     if (this.state.coins < price) return 'Не хватает монет';
-    if (this.state.username === null) {
-      const g = loadGuest();
-      g.coins -= price;
-      g.owned = [...g.owned, item];
-      saveGuest(g);
-      this.state = { ...this.state, coins: g.coins, owned: g.owned };
-      this.emit();
+    if (this.guest) {
+      this.withGuest((g) => { g.coins -= price; g.owned = [...g.owned, item]; });
       return null;
     }
     const { error } = await supabase.rpc('buy_item', { p_item: item });
@@ -172,15 +240,15 @@ class Account {
     return null;
   }
 
-  // Выбор машинки, цвета и раскраски из купленного (null — цвет команды / родная раскраска).
+  // Выбор машинки, цвета и раскраски из своего (null — цвет команды / родная раскраска).
   async equip(car: string, color: string | null, paint: string | null): Promise<string | null> {
+    if (this.guest) {
+      this.withGuest((g) => Object.assign(g, { car, color, paint }));
+      return null;
+    }
     const prev = this.state;
     this.state = { ...prev, car, color, paint };
     this.emit();
-    if (prev.username === null) {
-      saveGuest({ ...loadGuest(), car, color, paint });
-      return null;
-    }
     const { error } = await supabase.rpc('equip', { p_car: car, p_color: color, p_paint: paint });
     if (error) {
       this.state = prev;
@@ -190,27 +258,31 @@ class Account {
     return null;
   }
 
-  // Итог матча: монеты гостю или запрос на сервер. Возвращает начисленное, null — нет связи.
-  async recordMatch(mode: Mode, level: BotLevel, arena: string | null, my: number, their: number): Promise<number | null> {
-    const won = mode === 'bot' ? my > their : null;
-    if (this.state.username === null) {
-      const g = loadGuest();
-      // Бонус дня тратится только на матч, за который есть монеты.
-      const firstToday = mode === 'bot' && g.bonusDay !== today() && matchReward(mode, level, my, their, false) > 0;
-      const coins = matchReward(mode, level, my, their, firstToday);
-      if (firstToday) g.bonusDay = today();
-      g.coins += coins;
-      g.matches.push({ mode, level: mode === 'bot' ? level : null, arena, my, their, won, at: new Date().toISOString() });
-      saveGuest(g);
-      this.state = guestState(g);
-      this.emit();
-      return coins;
-    }
-    const { data, error } = await supabase.rpc('record_match', { p_mode: mode, p_level: level, p_arena: arena, p_my: my, p_their: their });
+  // Итог матча: расчёт у гостя или на сервере. null — нет связи, ничего не начислено.
+  async recordMatch(mode: MatchMode, level: BotLevel, arena: string | null, my: number, their: number, racer: number | null = null): Promise<MatchResult | null> {
+    if (this.guest) return this.withGuest((g) => settleGuest(g, mode, level, arena, my, their, racer));
+    const { data, error } = await supabase.rpc('record_match', { p_mode: mode, p_level: level, p_arena: arena, p_my: my, p_their: their, p_racer: racer });
     if (error) return null;
-    this.state = { ...this.state, coins: this.state.coins + data, played: this.state.played + 1, wonVsBot: this.state.wonVsBot + (won ? 1 : 0) };
-    this.emit();
-    return data as number;
+    const d = data as Omit<MatchResult, 'bonus'>;
+    await this.refresh();
+    return { ...d, bonus: d.reward > matchReward(mode, mode === 'ladder' ? ladderLevel(racer ?? 0) : level, my, their) };
+  }
+
+  // Серия «всё или ничего»: забрать банк (возвращает зачисленное) или рискнуть на следующий матч.
+  async streakTake(): Promise<number> {
+    if (this.guest) return this.withGuest((g) => { const b = bankOf(g.streak); g.coins += b; g.streak = { wins: 0, sum: 0, open: false }; return b; });
+    const { data } = await supabase.rpc('streak_take');
+    await this.refresh();
+    return (data as number | null) ?? 0;
+  }
+
+  async streakRisk() {
+    if (this.guest) {
+      this.withGuest((g) => { if (g.streak.wins >= 1 && g.streak.wins <= 3) g.streak.open = true; });
+      return;
+    }
+    await supabase.rpc('streak_risk');
+    await this.refresh();
   }
 }
 

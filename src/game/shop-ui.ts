@@ -4,7 +4,8 @@ import { CAR_IDS, CARS, type CarId } from '../sim/cars';
 import parts from './car-parts.json';
 import { account, coinsText } from './account';
 import { closeAccount, openOverlay } from './account-ui';
-import { CAR_PRICE, COLORS, PAINTS, priceOf, recolorBody, type Livery } from './shopCatalog';
+import { CAR_PRICE, COLORS, PAINTS, TROPHIES, colorById, priceOf, recolorBody, type Livery } from './shopCatalog';
+import { RACERS } from '../sim/racers';
 
 const css = `
 #acc .box.shop { width: min(560px, 96vw); padding: 16px; }
@@ -114,7 +115,7 @@ function choose(item: string) {
 }
 
 function itemName(item: string): string {
-  return (CARS as Record<string, { name: string }>)[item]?.name ?? COLORS.find((c) => c.id === item)?.name ?? PAINTS.find((p) => p.id === item)?.name ?? item;
+  return (CARS as Record<string, { name: string }>)[item]?.name ?? colorById(item)?.name ?? PAINTS.find((p) => p.id === item)?.name ?? item;
 }
 
 function render() {
@@ -138,9 +139,14 @@ function render() {
 
   // Кнопка под превью: купить примеряемое, надеть его или «уже надето».
   const act = box.querySelector<HTMLButtonElement>('.act')!, err = box.querySelector<HTMLDivElement>('.err')!;
+  const trophyAt = TROPHIES.findIndex((t) => t.id === focus);
   const buyable = focus !== 'team' && focus !== 'native' && !owned(focus);
   const worn = pick.car === s.car && pick.color === s.color && pick.paint === s.paint;
-  if (buyable) {
+  if (buyable && trophyAt >= 0) {
+    // Цвет-трофей не продаётся: его даёт первая победа над гонщиком лестницы.
+    act.textContent = `Трофей: победите гонщика «${RACERS[trophyAt].name}» на лестнице`;
+    act.disabled = true;
+  } else if (buyable) {
     const price = priceOf(focus);
     act.textContent = s.coins >= price ? `Купить «${itemName(focus)}» за ${coinsText(price)}` : `Не хватает ${coinsText(price - s.coins)}`;
     act.disabled = s.coins < price;
@@ -168,7 +174,8 @@ function render() {
   const cell = (item: string, pic: string, price: number, on: boolean) => {
     const d = document.createElement('div');
     d.className = 'it' + (item === focus ? ' focus' : '');
-    const tag = on ? '<span class="tag on">надето</span>' : owned(item) || price === 0 ? '<span class="tag got">есть</span>' : `<span class="tag">${price}</span>`;
+    const tag = on ? '<span class="tag on">надето</span>' : owned(item) || price === 0 ? '<span class="tag got">есть</span>'
+      : price === Infinity ? '<span class="tag">трофей</span>' : `<span class="tag">${price}</span>`;
     d.innerHTML = `${pic}<span class="nm"></span>${tag}`;
     d.querySelector('.nm')!.textContent = item === 'team' ? 'Цвет команды' : item === 'native' ? 'Родная' : itemName(item);
     d.onclick = () => { choose(item); render(); };
@@ -178,6 +185,7 @@ function render() {
   if (tab === 'color') {
     cell('team', '<div class="sw" style="background: linear-gradient(90deg, #ff4b3e 50%, #2e86ff 50%)"></div>', 0, s.color === null);
     COLORS.forEach((c) => cell(c.id, `<div class="sw" style="background:${c.hex}"></div>`, priceOf(c.id), s.color === c.id));
+    TROPHIES.forEach((c) => cell(c.id, `<div class="sw" style="background:${c.hex}"></div>`, Infinity, s.color === c.id));
   }
   if (tab === 'paint') {
     cell('native', `<img src="./cars/${pick.car}/livery-${CARS[pick.car].livery}-p1.svg" alt="">`, 0, s.paint === null);

@@ -2,13 +2,13 @@
 import * as Phaser from 'phaser';
 import type { PartState } from '../sim/car';
 import { Match, Mode } from '../sim/match';
-import { SEESAW } from '../sim/arenas';
 import { RULES } from '../sim/config';
 import { drawArena, drawBackground, drawCarBody, drawCarShadow, drawHelmet, drawSeesaw, drawWater, drawWheel, TEAM } from './art';
 import { Effects } from './effects';
 
 const TEAM_NAME = ['Красный', 'Синий'];
 
+interface UiBtn { x: number; y: number; w: number; h: number; label: string; action: () => void; primary?: boolean }
 interface Btn { player: number; dir: number; x: number; y: number; w: number; h: number; label: string }
 
 type P = { x: number; y: number };
@@ -33,6 +33,9 @@ export class GameScene extends Phaser.Scene {
   private buttons: Btn[] = [];
   private pressed = new Set<Btn>();
   private fx = new Effects();
+  private paused = false;
+  private uiButtons: UiBtn[] = [];
+  private uiTexts: Phaser.GameObjects.Text[] = [];
 
   constructor() {
     super('game');
@@ -45,6 +48,10 @@ export class GameScene extends Phaser.Scene {
   create() {
     this.match = new Match(this.mode);
     this.fx = new Effects();
+    // Сцена переиспользуется Phaser'ом: тексты прошлого запуска уже уничтожены, начинаем с пустых списков.
+    this.btnTexts = [];
+    this.uiTexts = [];
+    this.paused = false;
     if (import.meta.env.DEV) (window as unknown as { match: Match }).match = this.match; // для отладки из консоли
     this.g = this.add.graphics();
     this.ui = this.add.graphics().setDepth(10);
@@ -55,15 +62,17 @@ export class GameScene extends Phaser.Scene {
     this.debugText = this.add.text(8, 8, '', { fontFamily: 'ui-monospace, monospace', fontSize: '13px', color: '#0b0', backgroundColor: '#000a' }).setDepth(40).setVisible(false);
 
     const kb = this.input.keyboard!;
-    this.keys = kb.addKeys('A,D,LEFT,RIGHT,I,ESC,SPACE,ENTER') as Record<string, Phaser.Input.Keyboard.Key>;
+    this.keys = kb.addKeys('A,D,LEFT,RIGHT,I,P,ESC,SPACE,ENTER') as Record<string, Phaser.Input.Keyboard.Key>;
     kb.on('keydown-I', () => this.toggleDebug());
-    kb.on('keydown-ESC', () => this.scene.start('menu'));
+    kb.on('keydown-ESC', () => (this.paused ? this.scene.start('menu') : (this.paused = true)));
+    kb.on('keydown-P', () => (this.paused = !this.paused));
 
     this.input.addPointer(4);
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
       if (p.wasTouch) this.touchSeen = true;
-      if (p.x < 60 && p.y < 60) this.toggleDebug();
-      if (this.match.phase === 'matchover' && this.match.phaseTime > 0.8) this.scene.restart({ mode: this.mode });
+      if (import.meta.env.DEV && p.x < 60 && p.y < 60) this.toggleDebug();
+      const hit = this.uiButtons.find((b) => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h);
+      hit?.action();
     });
     this.touchSeen = this.sys.game.device.input.touch;
   }
@@ -128,7 +137,9 @@ export class GameScene extends Phaser.Scene {
     }
     const dt = Math.min(deltaMs / 1000, 0.1);
     const arenaBefore = m.arena;
-    m.update(dt, this.readInputs());
+    const portrait = this.touchSeen && this.scale.height > this.scale.width;
+    const inputs = this.readInputs();
+    if (!this.paused && !portrait) m.update(dt, inputs);
     if (m.arena !== arenaBefore) this.fx.reset();
     for (const e of m.events) {
       if (e.type === 'impact') m.freeze = Math.max(m.freeze, this.fx.impact(e.x, e.y, e.strength, e.cars));
@@ -136,7 +147,7 @@ export class GameScene extends Phaser.Scene {
       else this.fx.headHit(e.car, e.x, e.y);
     }
     m.events.length = 0;
-    this.fx.update(dt);
+    if (!this.paused && !portrait) this.fx.update(dt);
     this.layout();
     this.draw();
     this.drawHud();
@@ -152,7 +163,7 @@ export class GameScene extends Phaser.Scene {
 
     m.curr.seesaws.forEach((cur, i) => {
       const pr = m.prev.seesaws[i] ?? cur;
-      drawSeesaw(g, tx, { x: pr.x + (cur.x - pr.x) * a, y: pr.y + (cur.y - pr.y) * a, a: lerpAngle(pr.a, cur.a, a), length: cur.length }, SEESAW.thickness, s);
+      drawSeesaw(g, tx, { x: pr.x + (cur.x - pr.x) * a, y: pr.y + (cur.y - pr.y) * a, a: lerpAngle(pr.a, cur.a, a) }, m.arena.seesaws[i].shape, s);
     });
 
     const cars = m.curr.cars.map((parts, ci) => {
@@ -212,13 +223,40 @@ export class GameScene extends Phaser.Scene {
     } else if (m.phase === 'matchover') {
       const w = m.score[0] > m.score[1] ? 0 : 1;
       const who = this.mode === 'bot' ? (w === 0 ? 'Вы победили!' : 'Победил бот') : `${TEAM_NAME[w]} победил!`;
-      msg = `${who}\n${m.score[0]} : ${m.score[1]}\n\nНажмите, чтобы сыграть ещё\nEsc — меню`;
+      msg = `${who}\n${m.score[0]} : ${m.score[1]}`;
     }
-    this.centerText.setPosition(W / 2, H / 2).setText(msg).setFontSize(m.phase === 'matchover' ? 36 : 48);
+    const portrait = this.touchSeen && H > W;
+    if (this.paused) msg = 'Пауза';
+    if (portrait) msg = 'Поверните телефон\nгоризонтально';
+    const big = Math.round(Math.max(28, Math.min(48, H * 0.09)));
+    this.centerText.setPosition(W / 2, m.phase === 'matchover' || this.paused ? H * 0.36 : H / 2).setText(msg).setFontSize(portrait ? 30 : big);
+
+    // Кнопки интерфейса: пауза в углу, на паузе и после партии «Ещё раз» / «Продолжить» и «Меню».
+    const restart = () => this.scene.restart({ mode: this.mode });
+    const menu = () => this.scene.start('menu');
+    const bw = Math.min(240, W * 0.4), bh = Math.max(48, Math.min(64, H * 0.12));
+    this.uiButtons = [];
+    if (m.phase === 'matchover' && m.phaseTime > 0.6) {
+      this.uiButtons.push({ x: W / 2 - bw - 8, y: H * 0.55, w: bw, h: bh, label: 'Ещё раз', action: restart, primary: true });
+      this.uiButtons.push({ x: W / 2 + 8, y: H * 0.55, w: bw, h: bh, label: 'Меню', action: menu });
+    } else if (this.paused) {
+      this.uiButtons.push({ x: W / 2 - bw - 8, y: H * 0.55, w: bw, h: bh, label: 'Продолжить', action: () => (this.paused = false), primary: true });
+      this.uiButtons.push({ x: W / 2 + 8, y: H * 0.55, w: bw, h: bh, label: 'Меню', action: menu });
+    } else if (!portrait) {
+      this.uiButtons.push({ x: W - 56, y: 8, w: 48, h: 48, label: 'II', action: () => (this.paused = true) });
+    }
+    if (this.paused || portrait) ui.fillStyle(0x000000, 0.55).fillRect(0, 0, W, H);
+    this.uiTexts.forEach((t) => t.setVisible(false));
+    this.uiButtons.forEach((b, i) => {
+      ui.fillStyle(b.primary ? 0x3e8ef7 : 0x000000, b.primary ? 0.95 : 0.45).fillRoundedRect(b.x, b.y, b.w, b.h, 12);
+      let t = this.uiTexts[i];
+      if (!t) t = this.uiTexts[i] = this.add.text(0, 0, '', { fontFamily: 'system-ui, sans-serif', fontStyle: 'bold', color: '#fff' }).setOrigin(0.5).setDepth(35);
+      t.setVisible(true).setText(b.label).setFontSize(b.w < 60 ? 22 : 24).setPosition(b.x + b.w / 2, b.y + b.h / 2);
+    });
 
     // Сенсорные кнопки.
     this.btnTexts.forEach((t) => t.setVisible(false));
-    if (this.touchSeen) {
+    if (this.touchSeen && !portrait && !this.paused && m.phase !== 'matchover') {
       this.buttons.forEach((b, i) => {
         const on = this.pressed.has(b);
         ui.fillStyle(TEAM.main[b.player], on ? 0.75 : 0.35).fillRoundedRect(b.x, b.y, b.w, b.h, 16);
@@ -226,7 +264,7 @@ export class GameScene extends Phaser.Scene {
         if (!t) t = this.btnTexts[i] = this.add.text(0, 0, '', { fontFamily: 'system-ui', fontSize: '56px', color: '#fff' }).setOrigin(0.5).setDepth(15);
         t.setVisible(true).setText(b.label).setPosition(b.x + b.w / 2, b.y + b.h / 2 - 4);
       });
-      ui.fillStyle(0x000000, 0.25).fillRoundedRect(8, 8, 40, 40, 8);
+      if (import.meta.env.DEV) ui.fillStyle(0x000000, 0.25).fillRoundedRect(8, 8, 40, 40, 8);
     }
 
     if (this.showDebug) {

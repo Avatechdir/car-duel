@@ -119,13 +119,17 @@ export function drawArena(g: G, tx: Tx, arena: Arena, s: number) {
   }
 }
 
-export function drawSeesaw(g: G, tx: Tx, st: { x: number; y: number; a: number; length: number }, thickness: number, s: number) {
-  const body = place(roundedRect(0, 0, st.length, thickness, thickness / 2, 5), st);
-  fill(g, tx, place(roundedRect(0.08, -0.12, st.length, thickness, thickness / 2, 5), st), 0x000000, 0.2);
+export function drawSeesaw(g: G, tx: Tx, st: { x: number; y: number; a: number }, shape: P[], s: number) {
+  const body = place(shape, st);
+  fill(g, tx, place(shape.map((p) => ({ x: p.x + 0.08, y: p.y - 0.12 })), st), 0x000000, 0.2);
   fill(g, tx, body, 0xb07a45);
-  fill(g, tx, place(roundedRect(0, thickness * 0.22, st.length - 0.4, thickness * 0.22, thickness * 0.1, 2), st), 0xd9a066);
-  for (let i = -2; i <= 2; i++) {
-    const [a, b] = place([{ x: i * st.length * 0.2, y: -thickness * 0.4 }, { x: i * st.length * 0.2, y: thickness * 0.4 }], st).map(tx);
+  const xs = shape.map((p) => p.x), top = Math.max(...shape.map((p) => p.y));
+  const x0 = Math.min(...xs), x1 = Math.max(...xs);
+  // Светлая доска сверху и поперечные планки
+  fill(g, tx, place([{ x: x0 + 0.1, y: top - 0.05 }, { x: x1 - 0.1, y: top - 0.05 }, { x: x1 - 0.1, y: top - 0.22 }, { x: x0 + 0.1, y: top - 0.22 }], st), 0xd9a066);
+  for (let i = 1; i < 6; i++) {
+    const x = x0 + ((x1 - x0) * i) / 6;
+    const [a, b] = place([{ x, y: top - 0.25 }, { x, y: top - 0.25 - 0.9 * (1 - Math.abs(x) / x1) }], st).map(tx);
     g.lineStyle(Math.max(1, 0.05 * s), 0x7a4f28).lineBetween(a.x, a.y, b.x, b.y);
   }
   stroke(g, tx, body, Math.max(2, 0.07 * s), OUTLINE);

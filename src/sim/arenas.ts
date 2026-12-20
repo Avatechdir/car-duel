@@ -8,10 +8,9 @@
 export type V = { x: number; y: number };
 
 export interface Seesaw {
-  x: number;
+  x: number; // ось
   y: number;
-  length: number;
-  angle: number; // начальный наклон, один конец лежит на полу
+  shape: V[]; // выпуклый контур балки относительно оси, в начале раунда балка горизонтальна
 }
 
 export interface Arena {
@@ -27,7 +26,18 @@ export interface Arena {
   pits: { x0: number; x1: number }[]; // провалы в воду, бот к ним не едет
 }
 
-export const SEESAW = { thickness: 1.46, mass: 30, angularDamping: 0.05 }; // [разбор]
+// Масса 30 [разбор]. Демпфирование 2 вместо 0.05 из разбора: балка не болтается и стоит ровно, пока на неё не заехали [на глаз].
+export const SEESAW = { mass: 30, angularDamping: 2 };
+
+// Балка: сверху ровная, к концам сужается, чтобы на тонкий край можно было заехать колесом.
+// Толщина посередине 1.46 [разбор], на концах 0.15 [на глаз]. Ось чуть ниже верха: центр масс под осью, балка сама встаёт ровно.
+function plank(length: number, mid = 1.46, tip = 0.15, axisBelowTop = 0.2): V[] {
+  const h = length / 2, top = axisBelowTop;
+  return [
+    { x: -h, y: top - tip }, { x: -h * 0.5, y: top - (tip + mid) / 2 - 0.15 }, { x: 0, y: top - mid },
+    { x: h * 0.5, y: top - (tip + mid) / 2 - 0.15 }, { x: h, y: top - tip }, { x: h, y: top }, { x: -h, y: top },
+  ];
+}
 
 const F = 60; // рамка с запасом, чтобы при любом соотношении сторон экрана стены доходили до края
 
@@ -124,17 +134,18 @@ function domeShelf(): Arena {
   const shelf = roundedBox(0, 0.8, 9.5, 1.4);
   return finish({
     name: 'Купол с полкой', view: DOME_VIEW, walls: r.walls, props: [shelf], chains: [r.interior, shelf],
-    floorY: -6.5, spawnX: 9, spawnFrom: -2, safe: [{ x: 0, y: 2 }], seesaws: [],
+    floorY: -6.5, spawnX: 6.5, spawnFrom: -2, safe: [{ x: 0, y: 2 }], seesaws: [],
   });
 }
 
 function domeSteps(): Arena {
   const r = room(DOME);
   const s = randSign(); // лесенка то слева, то справа
-  const shelves = [roundedBox(-7.5 * s, -0.4, 4.2, 1.2), roundedBox(0, 2.6, 4.6, 1.2), roundedBox(7.5 * s, 5.4, 3.6, 1.2)];
+  // Полки ближе к центру и выше: машинка, разогнавшаяся по изгибу у стены, под них не ныряет шлемом [на глаз].
+  const shelves = [roundedBox(-4.6 * s, 0.4, 3.6, 1.1), roundedBox(0, 3.4, 4.2, 1.1), roundedBox(4.6 * s, 6.4, 3.4, 1.1)];
   return finish({
     name: 'Лесенка', view: DOME_VIEW, walls: r.walls, props: shelves, chains: [r.interior, ...shelves],
-    floorY: -6.5, spawnX: 9, spawnFrom: -1.5, safe: [{ x: 0, y: 3.5 }], seesaws: [],
+    floorY: -6.5, spawnX: 6.5, spawnFrom: -1.5, safe: [{ x: 0, y: 4.2 }], seesaws: [],
   });
 }
 
@@ -200,15 +211,16 @@ const mirrorPoly = (poly: V[]) => poly.map(flip).reverse();
 
 function seesawPit(): Arena {
   // Яма до воды посередине, над ней в воздухе качели на оси. Берега с трамплинами у стен.
-  const r = shore(6, -1, 12.5, 4.6, 35, 1.3, -F);
+  const r = shore(3.8, -1, 12.5, 4.6, 35, 1.3, -F);
   const l = mirrorPoly(r);
   return finish({
     name: 'Качели над ямой', view: { x0: -20.5, y0: -8, x1: 20.5, y1: 15 }, walls: [], props: [l, r], chains: [l, r],
     floorY: -1, spawnX: 10, spawnFrom: 3, safe: [{ x: -10, y: -1 }, { x: 10, y: -1 }],
-    pits: [{ x0: -6, x1: 6 }],
-    // Ось в воздухе над ямой. Опущенный конец упирается в стенку ямы так, что верх балки вровень с площадкой:
-    // на неё въезжают с ходу, переезжают ось, балка перекидывается и опускается вровень с другим берегом [на глаз].
-    seesaws: [{ x: 0, y: -0.1, length: 11, angle: 0.32 * randSign() }],
+    pits: [{ x0: -3.8, x1: 3.8 }],
+    // Балка длиннее ямы, в начале раунда висит ровно, концы на 0.45 м над площадками (колесо радиусом 0.49 въезжает
+    // с ходу) — заехать можно с обеих сторон. Кто заехал первым, опускает свой конец на площадку, второй конец
+    // поднимается на ~1 м, и второму заехать уже нельзя, пока балка не перевалится [на глаз].
+    seesaws: [{ x: 0, y: -1 + 0.45 + 0.15 - 0.2, shape: plank(9.4) }],
   });
 }
 

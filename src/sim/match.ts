@@ -1,5 +1,5 @@
 // Партия: мир planck, арена, две машинки, вода, раунды и счёт. Ничего не знает об отрисовке и вводе.
-import { Body, Box, Chain, Circle, Contact, RevoluteJoint, Vec2, World } from 'planck';
+import { Body, Chain, Contact, Polygon, RevoluteJoint, Vec2, World } from 'planck';
 import { Arena, buildArenas, SEESAW } from './arenas';
 import { Bot } from './bot';
 import { Car, PartState, Tag } from './car';
@@ -21,7 +21,6 @@ export interface SeesawState {
   x: number;
   y: number;
   a: number;
-  length: number;
 }
 export interface Snapshot {
   cars: PartState[][];
@@ -33,7 +32,7 @@ export class Match {
   arena!: Arena;
   world!: World;
   cars!: Car[];
-  seesaws: { body: Body; length: number }[] = [];
+  seesaws: { body: Body }[] = [];
   phase: Phase = 'countdown';
   phaseTime = 0; // реальные секунды в текущей фазе
   roundTime = 0; // секунды симуляции с начала игры в раунде
@@ -48,7 +47,7 @@ export class Match {
   freeze = 0; // стоп-кадр после удара по шлему, реальные секунды
   private bag: number[] = [];
   private bot: Bot | null;
-  private pendingDeaths: { car: number; reason: RoundResult['reason'] }[] = [];
+  private pendingDeaths: { car: number; reason: RoundResult['reason']; depth?: number }[] = [];
 
   constructor(readonly mode: Mode) {
     this.bot = mode === 'bot' ? new Bot() : null;
@@ -71,18 +70,14 @@ export class Match {
       ground.createFixture({ shape: new Chain(loop.map((p) => Vec2(p.x, p.y)), true), friction: WORLD.defaultFriction, userData: { kind: 'arena' } as Tag });
     }
     this.seesaws = this.arena.seesaws.map((s) => {
-      const b = this.world.createBody({ type: 'dynamic', position: Vec2(s.x, s.y), angle: s.angle, angularDamping: SEESAW.angularDamping });
-      const t = SEESAW.thickness, half = s.length / 2 - t / 2;
-      const fx = { density: 1, friction: WORLD.defaultFriction, userData: { kind: 'seesaw' } as Tag };
-      b.createFixture({ shape: new Box(half, t / 2), ...fx });
-      b.createFixture({ shape: new Circle(Vec2(-half, 0), t / 2), ...fx });
-      b.createFixture({ shape: new Circle(Vec2(half, 0), t / 2), ...fx });
+      const b = this.world.createBody({ type: 'dynamic', position: Vec2(s.x, s.y), angularDamping: SEESAW.angularDamping });
+      b.createFixture({ shape: new Polygon(s.shape.map((p) => Vec2(p.x, p.y))), density: 1, friction: WORLD.defaultFriction, userData: { kind: 'seesaw' } as Tag });
       const md = { mass: 0, center: Vec2(0, 0), I: 0 };
       b.getMassData(md);
       b.setMassData({ mass: SEESAW.mass, center: md.center, I: (md.I * SEESAW.mass) / md.mass });
       // В референсе ось держит заморозка позиции; шарнир к земле даёт то же самое. collideConnected: иначе качели проходят сквозь пол.
       this.world.createJoint(new RevoluteJoint({ collideConnected: true }, ground, b, Vec2(s.x, s.y)));
-      return { body: b, length: s.length };
+      return { body: b };
     });
     const [a, b] = this.arena.spawns;
     this.cars = [new Car(this.world, 0, a.x, a.y, 1), new Car(this.world, 1, b.x, b.y, -1)];
@@ -173,6 +168,8 @@ export class Match {
     if (this.bot) dirs[1] = this.bot.decide(this, 1, dt);
     this.inputs = canDrive ? dirs : [0, 0];
     this.cars.forEach((c, i) => c.drive(this.inputs[i], this.bot && i === 1 ? BOT.motor : PLAYER_MOTOR, dt));
+    // Во время отсчёта колёса на тормозе: машинки не скатываются со старта.
+    if (this.phase === 'countdown') for (const c of this.cars) for (const w of c.wheels) w.setAngularVelocity(0);
 
     this.world.step(dt, WORLD.velocityIterations, WORLD.positionIterations);
     if (this.phase === 'play') this.roundTime += dt;
@@ -182,7 +179,8 @@ export class Match {
     const v = this.arena.view;
     for (const car of this.cars) {
       const p = car.head.getPosition();
-      if (p.y - CAR.headH / 2 < this.waterY) this.pendingDeaths.push({ car: car.id, reason: 'вода' });
+      const depth = this.waterY - (p.y - CAR.headH / 2);
+      if (depth > 0) this.pendingDeaths.push({ car: car.id, reason: 'вода', depth });
       const m = CAR.headW;
       if (p.x < v.x0 - m || p.x > v.x1 + m || p.y < v.y0 - m || p.y > v.y1 + m) this.pendingDeaths.push({ car: car.id, reason: 'за экраном' });
     }
@@ -195,7 +193,16 @@ export class Match {
     this.pendingDeaths = [];
     if (this.result || this.phase !== 'play' || deaths.length === 0) return;
     const draw = deaths.find((d) => d.car === -1);
-    const losers = new Set(deaths.map((d) => d.car));
+    let losers = new Set(deaths.map((d) => d.car));
+    // Оба шлема коснулись воды в один шаг: проигрывает тот, чей шлем глубже; ничья только при равенстве.
+    if (!draw && losers.size > 1 && deaths.every((d) => d.reason === 'вода')) {
+      const [a, b] = [0, 1].map((c) => Math.max(...deaths.filter((d) => d.car === c).map((d) => d.depth ?? 0)));
+      if (a !== b) {
+        const loser = a > b ? 0 : 1;
+        losers = new Set([loser]);
+        deaths.splice(0, deaths.length, ...deaths.filter((d) => d.car === loser));
+      }
+    }
     for (const car of losers.has(-1) ? [0, 1] : [...losers]) {
       const p = this.cars[car].head.getPosition();
       this.events.push({ type: 'headHit', car, x: p.x, y: p.y });
@@ -215,7 +222,7 @@ export class Match {
       cars: this.cars.map((c) => c.parts()),
       seesaws: this.seesaws.map((s) => {
         const p = s.body.getPosition();
-        return { x: p.x, y: p.y, a: s.body.getAngle(), length: s.length };
+        return { x: p.x, y: p.y, a: s.body.getAngle() };
       }),
     };
   }

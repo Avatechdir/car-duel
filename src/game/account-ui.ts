@@ -19,6 +19,11 @@ const css = `
 #acc .err { min-height: 20px; margin-top: 10px; color: #ff8a8c; font-size: 14px; }
 #acc .stats { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 12px 0; font-size: 16px; }
 #acc .stats b { text-align: right; }
+/* Телефон боком: статистика слева, форма справа. */
+@media (max-height: 500px) and (min-width: 600px) {
+  #acc .box.acc2 { width: min(680px, 96vw); display: grid; grid-template-columns: 1fr 1fr; gap: 0 20px; }
+  #acc .box.acc2 h2 { grid-column: 1 / -1; }
+}
 `;
 
 let root: HTMLDivElement | null = null;
@@ -64,9 +69,9 @@ function render(tab: 'in' | 'up') {
     box.querySelector<HTMLButtonElement>('.go')!.onclick = async () => { await account.signOut(); render('in'); };
   } else {
     const up = tab === 'up';
-    box.innerHTML = `<button class="x" aria-label="Закрыть">×</button><h2>Вы играете гостем</h2>${stats}
-      <p>Монеты гостя хранятся только на этом устройстве. ${up ? 'После регистрации они перейдут в аккаунт.' : 'Войдите, чтобы играть со своим кошельком на любом устройстве.'}</p>
-      <div class="tabs"><button data-t="in" class="${up ? '' : 'on'}">Вход</button><button data-t="up" class="${up ? 'on' : ''}">Регистрация</button></div>
+    box.innerHTML = `<button class="x" aria-label="Закрыть">×</button><h2>Вы играете гостем</h2><div>${stats}
+      <p>Монеты гостя хранятся только на этом устройстве. ${up ? 'После регистрации они перейдут в аккаунт.' : 'Войдите, чтобы играть со своим кошельком на любом устройстве.'}</p></div>
+      <div><div class="tabs"><button data-t="in" class="${up ? '' : 'on'}">Вход</button><button data-t="up" class="${up ? 'on' : ''}">Регистрация</button></div>
       <form novalidate>
         <label for="acc-name">Имя игрока</label>
         <input id="acc-name" name="username" autocomplete="username" maxlength="16" autocapitalize="off" spellcheck="false" required>
@@ -74,7 +79,8 @@ function render(tab: 'in' | 'up') {
         <input id="acc-pass" name="password" type="password" autocomplete="${up ? 'new-password' : 'current-password'}" required>
         <button class="go" type="submit">${up ? 'Создать аккаунт' : 'Войти'}</button>
         <div class="err" role="alert"></div>
-      </form>`;
+      </form></div>`;
+    box.classList.add('acc2');
     box.querySelectorAll<HTMLButtonElement>('.tabs button').forEach((b) => (b.onclick = () => render(b.dataset.t as 'in' | 'up')));
     const form = box.querySelector('form')!;
     form.onsubmit = async (e) => {

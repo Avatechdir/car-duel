@@ -26,6 +26,13 @@ const css = `
 #acc .it .tag.got { color: #8fd19e; }
 #acc .it .tag.on { color: #8fbcff; }
 #acc .err { min-height: 18px; margin-top: 6px; }
+/* Телефон боком: превью с кнопкой слева, вещи справа, чтобы всё помещалось без прокрутки окна. */
+@media (max-height: 500px) and (min-width: 600px) {
+  #acc .box.shop { width: 96vw; max-height: 96vh; }
+  #acc .shop .cols { display: grid; grid-template-columns: 40% 1fr; gap: 12px; }
+  #acc .shop .cols > div:last-child { max-height: calc(96vh - 70px); overflow: auto; }
+  #acc .shop h2 { margin-bottom: 6px; }
+}
 `;
 
 type Tab = 'car' | 'color' | 'paint';
@@ -126,10 +133,13 @@ function render() {
   box.className = 'box shop';
   box.innerHTML = `<button class="x" aria-label="Закрыть">×</button>
     <h2>Магазин <small>${coinsText(s.coins)}</small></h2>
+    <div class="cols"><div>
     <div class="pv"><span class="cap"></span></div>
     <button class="act"></button><div class="err" role="alert"></div>
+    </div><div>
     <div class="tabs"><button data-t="car">Машинки</button><button data-t="color">Цвет кузова</button><button data-t="paint">Раскраска</button></div>
-    <div class="grid"></div>`;
+    <div class="grid"></div>
+    </div></div>`;
   box.querySelector('.cap')!.textContent = `${CARS[pick.car].name} · ${pick.color ? itemName(pick.color) : 'цвет команды'} · ${pick.paint ? itemName(pick.paint) : 'родная раскраска'}`;
   box.querySelector<HTMLButtonElement>('.x')!.onclick = closeAccount;
   box.querySelectorAll<HTMLButtonElement>('.tabs button').forEach((b) => {

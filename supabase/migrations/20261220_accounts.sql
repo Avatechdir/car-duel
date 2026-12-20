@@ -110,6 +110,10 @@ end $$;
 drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created after insert on auth.users
   for each row execute function public.handle_new_user();
+-- Игроки, зарегистрированные до этого скрипта, получают профиль и кошелёк сейчас.
+insert into public.profiles (id, username)
+  select id, coalesce(raw_user_meta_data ->> 'username', 'player-' || left(id::text, 6)) from auth.users on conflict do nothing;
+insert into public.progress (user_id) select id from auth.users on conflict do nothing;
 
 -- ——— Серия «всё или ничего» ———
 -- Забрать банк в кошелёк. Возвращает, сколько зачислено.

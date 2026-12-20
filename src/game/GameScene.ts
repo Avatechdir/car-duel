@@ -131,7 +131,8 @@ export class GameScene extends Phaser.Scene {
     m.update(dt, this.readInputs());
     if (m.arena !== arenaBefore) this.fx.reset();
     for (const e of m.events) {
-      if (e.type === 'impact') this.fx.impact(e.x, e.y, e.strength);
+      if (e.type === 'impact') m.freeze = Math.max(m.freeze, this.fx.impact(e.x, e.y, e.strength, e.cars));
+      else if (e.type === 'bump') this.fx.bump(e.car, e.x, e.y, e.strength);
       else this.fx.headHit(e.car, e.x, e.y);
     }
     m.events.length = 0;
@@ -158,16 +159,29 @@ export class GameScene extends Phaser.Scene {
       const prev = m.prev.cars[ci] ?? parts;
       return parts.map((cur, pi) => lerpPart(prev[pi] ?? cur, cur, a));
     });
-    cars.forEach((parts, ci) => drawCarShadow(g, tx, parts, m.cars[ci].facing));
+    this.fx.drawBack(g, tx, s);
+    // Сплющивание при ударе: рисунок машинки масштабируется вокруг центра кузова, физика не меняется.
+    const carTx = cars.map((parts, ci) => {
+      const body = parts.find((p) => p.kind === 'body')!;
+      const { sx, sy } = this.fx.squashScale(ci);
+      if (sx === 1 && sy === 1) return tx;
+      const c = Math.cos(body.a), si = Math.sin(body.a);
+      return (p: P) => {
+        const dx = p.x - body.x, dy = p.y - body.y;
+        const lx = (dx * c + dy * si) * sx, ly = (-dx * si + dy * c) * sy;
+        return tx({ x: body.x + lx * c - ly * si, y: body.y + lx * si + ly * c });
+      };
+    });
+    cars.forEach((parts, ci) => drawCarShadow(g, carTx[ci], parts, m.cars[ci].facing));
     cars.forEach((parts, ci) => {
-      const f = m.cars[ci].facing;
+      const f = m.cars[ci].facing, t2 = carTx[ci];
       const by = (k: string) => parts.filter((p) => p.kind === k);
-      by('body').forEach((p) => drawCarBody(g, tx, ci, p, f));
-      by('wheel').forEach((p) => drawWheel(g, tx, p));
-      by('head').forEach((p) => drawHelmet(g, tx, ci, p, f));
+      by('body').forEach((p) => drawCarBody(g, t2, ci, p, f));
+      by('wheel').forEach((p) => drawWheel(g, t2, p));
+      by('head').forEach((p) => drawHelmet(g, t2, ci, p, f));
     });
 
-    this.fx.drawSparks(g, tx, s);
+    this.fx.drawFront(g, tx, s);
     for (const c of this.fx.crosses) {
       const head = cars[c.car].find((p) => p.kind === 'head');
       if (head) this.fx.drawCross(g, tx, s, head, c.age);

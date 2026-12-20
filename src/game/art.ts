@@ -43,12 +43,21 @@ function stroke(g: G, tx: Tx, pts: P[], width: number, color: number, alpha = 1,
 export function drawBackground(g: G, W: number, H: number, t: number) {
   g.fillGradientStyle(0x7cc4ec, 0x7cc4ec, 0xdff2fb, 0xdff2fb, 1);
   g.fillRect(0, 0, W, H);
-  // Облака
-  g.fillStyle(0xffffff, 0.8);
-  for (let i = 0; i < 5; i++) {
-    const x = ((i * 0.27 + t * 0.006 * (1 + (i % 2))) % 1.2) * W - 0.1 * W, y = H * (0.12 + 0.07 * (i % 3));
-    const r = H * 0.035;
-    g.fillCircle(x, y, r).fillCircle(x + r * 1.1, y - r * 0.4, r * 1.25).fillCircle(x + r * 2.3, y, r * 0.95);
+  // Облака: плоский низ, пухлый верх, лёгкая тень снизу. Медленно плывут, ниже счёта.
+  const CLOUDS = [
+    { x: 0.08, y: 0.24, k: 1.0, v: 0.004 }, { x: 0.42, y: 0.17, k: 0.75, v: 0.006 },
+    { x: 0.7, y: 0.3, k: 1.15, v: 0.003 }, { x: 0.95, y: 0.2, k: 0.6, v: 0.005 },
+  ];
+  for (const c of CLOUDS) {
+    const r = H * 0.045 * c.k, span = W + r * 8;
+    const x = ((c.x * span + t * c.v * W) % span) - r * 4, y = H * c.y;
+    const puffs = [[-1.6, 0, 0.75], [-0.6, -0.55, 1.0], [0.6, -0.35, 0.9], [1.5, 0, 0.7]];
+    g.fillStyle(0xcfe3f1, 1);
+    g.fillRoundedRect(x - r * 2.3, y - r * 0.2 + r * 0.12, r * 4.6, r * 0.95, r * 0.45);
+    for (const [dx, dy, rr] of puffs) g.fillCircle(x + dx * r, y + dy * r + r * 0.12, rr * r);
+    g.fillStyle(0xffffff, 1);
+    g.fillRoundedRect(x - r * 2.3, y - r * 0.2, r * 4.6, r * 0.9, r * 0.45);
+    for (const [dx, dy, rr] of puffs) g.fillCircle(x + dx * r, y + dy * r, rr * r);
   }
   // Два слоя холмов
   const hills = (base: number, amp: number, freq: number, phase: number, color: number) => {

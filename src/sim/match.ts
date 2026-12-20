@@ -13,7 +13,8 @@ export interface RoundResult {
 }
 // События для эффектов: отрисовка забирает их каждый кадр.
 export type MatchEvent =
-  | { type: 'impact'; x: number; y: number; strength: number } // машинки ударились друг о друга
+  | { type: 'impact'; x: number; y: number; strength: number; cars: number[] } // машинки ударились друг о друга
+  | { type: 'bump'; x: number; y: number; strength: number; car: number } // машинка ударилась о землю или стену
   | { type: 'headHit'; car: number; x: number; y: number }; // шлем погиб (крестик)
 
 export interface SeesawState {
@@ -102,14 +103,16 @@ export class Match {
   private onContact(c: Contact) {
     const ta = c.getFixtureA().getUserData() as Tag;
     const tb = c.getFixtureB().getUserData() as Tag;
-    if (ta?.car !== undefined && tb?.car !== undefined && ta.car !== tb.car) {
+    const carA = ta?.car !== undefined, carB = tb?.car !== undefined;
+    if (carA || carB) {
       const wm = c.getWorldManifold(null);
       const p = wm?.points[0];
       if (wm && p) {
         const va = c.getFixtureA().getBody().getLinearVelocityFromWorldPoint(p);
         const vb = c.getFixtureB().getBody().getLinearVelocityFromWorldPoint(p);
         const strength = Math.abs((va.x - vb.x) * wm.normal.x + (va.y - vb.y) * wm.normal.y);
-        this.events.push({ type: 'impact', x: p.x, y: p.y, strength });
+        if (carA && carB && ta.car !== tb.car) this.events.push({ type: 'impact', x: p.x, y: p.y, strength, cars: [ta.car!, tb.car!] });
+        else if (carA !== carB) this.events.push({ type: 'bump', x: p.x, y: p.y, strength, car: (carA ? ta : tb).car! });
       }
     }
     if (ta?.kind === 'head' && tb?.kind === 'head') {

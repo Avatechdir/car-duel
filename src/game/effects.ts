@@ -1,5 +1,7 @@
-// Эффекты ударов (скилл game-feel): искры и встряска при столкновении машинок,
-// крестик над шлемом, вспышка и встряска при ударе по голове. Стоп-кадр делает Match (freeze).
+// Эффекты ударов по скиллу game-feel: несколько мелких откликов на одно событие, все возвращаются в покой.
+// Три уровня: удар о землю или стену (пыль, лёгкая встряска), машинка о машинку (искры, вспышка-звезда,
+// волна, сплющивание кузовов, встряска, короткий стоп-кадр), удар по шлему (крестик, осколки, вспышка, сильная встряска).
+// Встряска двигает только картинку, физику не трогает.
 import * as Phaser from 'phaser';
 import type { V } from '../sim/arenas';
 
@@ -7,72 +9,150 @@ type G = Phaser.GameObjects.Graphics;
 type Tx = (p: V) => Phaser.Math.Vector2;
 
 interface Spark { x: number; y: number; vx: number; vy: number; life: number; max: number; color: number; size: number }
+interface Puff { x: number; y: number; vx: number; vy: number; r: number; life: number; max: number; color: number }
+interface Ring { x: number; y: number; age: number; max: number; size: number }
 interface Cross { car: number; age: number }
 
-const IMPACT_MIN = 2.5; // м/с: слабее не искрим [на глаз]
+// Пороги силы удара в м/с по нормали [на глаз].
+const BUMP_MIN = 3.5;
+const IMPACT_MIN = 2;
+const IMPACT_BIG = 7;
 
 export class Effects {
   private sparks: Spark[] = [];
+  private puffs: Puff[] = [];
+  private rings: Ring[] = [];
   crosses: Cross[] = [];
-  private shake = 0; // амплитуда в метрах
+  private trauma = 0;
+  private t = 0;
   private flash = 0;
-  private cooldown = 0;
+  private cooldown = [0, 0, 0]; // [машинка-машинка, пыль красного, пыль синего]
+  squash = [0, 0]; // сплющивание кузова каждой машинки, 0..1
 
   reset() {
     this.sparks = [];
+    this.puffs = [];
+    this.rings = [];
     this.crosses = [];
-    this.shake = 0;
+    this.trauma = 0;
     this.flash = 0;
+    this.squash = [0, 0];
   }
 
-  impact(x: number, y: number, strength: number) {
-    if (strength < IMPACT_MIN || this.cooldown > 0) return;
-    this.cooldown = 0.08;
-    const k = Math.min(1, (strength - IMPACT_MIN) / 8);
-    this.burst(x, y, 8 + Math.round(k * 14), 3 + 6 * k, [0xfff3b0, 0xffc542, 0xff8a3d]);
-    this.shake = Math.max(this.shake, 0.08 + 0.22 * k);
+  private addTrauma(a: number) {
+    this.trauma = Math.min(1, this.trauma + a);
+  }
+
+  // Машинка о землю или стену: облачко пыли, при сильном ударе лёгкая встряска.
+  bump(car: number, x: number, y: number, strength: number) {
+    if (strength < BUMP_MIN || this.cooldown[1 + car] > 0) return;
+    this.cooldown[1 + car] = 0.12;
+    const k = Math.min(1, (strength - BUMP_MIN) / 8);
+    for (let i = 0; i < 5 + Math.round(k * 8); i++) {
+      const a = Math.PI * (0.15 + 0.7 * Math.random()), v = 1 + 3 * k * Math.random();
+      const life = 0.4 + Math.random() * 0.35;
+      this.puffs.push({ x, y, vx: Math.cos(a) * v * (Math.random() < 0.5 ? -1 : 1), vy: Math.sin(a) * v * 0.6, r: 0.18 + 0.25 * Math.random() + 0.2 * k, life, max: life, color: 0xd9cbb0 });
+    }
+    this.squash[car] = Math.max(this.squash[car], 0.25 * k);
+    if (k > 0.3) this.addTrauma(0.12 * k);
+  }
+
+  // Машинка о машинку. Возвращает длительность стоп-кадра (0 — без стоп-кадра).
+  impact(x: number, y: number, strength: number, cars: number[]): number {
+    if (strength < IMPACT_MIN || this.cooldown[0] > 0) return 0;
+    this.cooldown[0] = 0.1;
+    const k = Math.min(1, (strength - IMPACT_MIN) / (IMPACT_BIG + 3 - IMPACT_MIN));
+    this.burst(x, y, 14 + Math.round(k * 30), 5 + 9 * k, [0xffffff, 0xfff3b0, 0xffc542, 0xff8a3d], 0.08 + 0.06 * k);
+    this.rings.push({ x, y, age: 0, max: 0.3, size: 1.3 + 2 * k });
+    for (const c of cars) this.squash[c] = Math.max(this.squash[c], 0.35 + 0.5 * k);
+    this.addTrauma(0.25 + 0.45 * k);
+    this.flash = Math.max(this.flash, 0.15 * k);
+    return strength >= IMPACT_BIG ? 0.06 : 0;
   }
 
   headHit(car: number, x: number, y: number) {
     this.crosses.push({ car, age: 0 });
-    this.burst(x, y, 26, 9, [0xffffff, 0xfff3b0, 0xffc542]);
-    this.shake = 0.45;
-    this.flash = 0.5;
+    this.burst(x, y, 40, 11, [0xffffff, 0xfff3b0, 0xffc542, 0xe02424], 0.12);
+    this.rings.push({ x, y, age: 0, max: 0.4, size: 3 });
+    this.addTrauma(0.85);
+    this.flash = 0.55;
   }
 
-  private burst(x: number, y: number, n: number, speed: number, colors: number[]) {
+  private burst(x: number, y: number, n: number, speed: number, colors: number[], size: number) {
     for (let i = 0; i < n; i++) {
-      const a = Math.random() * Math.PI * 2, v = speed * (0.4 + Math.random() * 0.8);
-      const life = 0.25 + Math.random() * 0.3;
-      this.sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v + 2, life, max: life, color: colors[i % colors.length], size: 0.06 + Math.random() * 0.06 });
+      const a = Math.random() * Math.PI * 2, v = speed * (0.35 + Math.random() * 0.85);
+      const life = 0.25 + Math.random() * 0.35;
+      this.sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v + 2, life, max: life, color: colors[i % colors.length], size: size * (0.6 + Math.random() * 0.8) });
     }
   }
 
-  // dt — реальное время: эффекты не замедляются вместе с физикой, иначе крестик «тянется».
+  // dt — реальное время: эффекты не замедляются вместе с физикой.
   update(dt: number) {
-    this.cooldown = Math.max(0, this.cooldown - dt);
+    this.t += dt;
+    this.cooldown = this.cooldown.map((c) => Math.max(0, c - dt));
     for (const s of this.sparks) {
       s.life -= dt;
-      s.vy -= 14 * dt;
+      s.vy -= 16 * dt;
       s.x += s.vx * dt;
       s.y += s.vy * dt;
     }
     this.sparks = this.sparks.filter((s) => s.life > 0);
+    for (const p of this.puffs) {
+      p.life -= dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= 1 - 2.5 * dt;
+      p.vy *= 1 - 2.5 * dt;
+      p.r += 0.6 * dt;
+    }
+    this.puffs = this.puffs.filter((p) => p.life > 0);
+    for (const r of this.rings) r.age += dt;
+    this.rings = this.rings.filter((r) => r.age < r.max);
     for (const c of this.crosses) c.age += dt;
-    this.shake = Math.max(0, this.shake - dt * 1.6);
+    this.trauma = Math.max(0, this.trauma - dt * 1.5);
     this.flash = Math.max(0, this.flash - dt * 2.5);
+    this.squash = this.squash.map((q) => Math.max(0, q - dt * 3));
   }
 
+  // Плавная встряска: амплитуда = trauma², смещение по синусам, а не случайный шум каждый кадр.
   shakeOffset(): V {
-    if (this.shake <= 0) return { x: 0, y: 0 };
-    return { x: (Math.random() * 2 - 1) * this.shake, y: (Math.random() * 2 - 1) * this.shake };
+    const s = this.trauma * this.trauma * 0.7;
+    return { x: s * Math.sin(this.t * 47), y: s * Math.sin(this.t * 61 + 1.3) };
   }
 
-  drawSparks(g: G, tx: Tx, s: number) {
+  // Масштаб кузова по осям X/Y: сплющивание с отскоком назад (затухающая синусоида).
+  squashScale(car: number): { sx: number; sy: number } {
+    const q = this.squash[car];
+    if (q <= 0) return { sx: 1, sy: 1 };
+    const w = Math.sin((1 - q) * Math.PI * 3) * q * 0.3;
+    return { sx: 1 + w, sy: 1 - w };
+  }
+
+  drawBack(g: G, tx: Tx, s: number) {
+    for (const p of this.puffs) {
+      const c = tx(p), a = p.life / p.max;
+      g.fillStyle(p.color, 0.55 * a).fillCircle(c.x, c.y, p.r * s);
+    }
+  }
+
+  drawFront(g: G, tx: Tx, s: number) {
+    for (const r of this.rings) {
+      const k = r.age / r.max, c = tx(r);
+      g.lineStyle(Math.max(3, 0.3 * s * (1 - k)), 0xffffff, 0.95 * (1 - k)).strokeCircle(c.x, c.y, r.size * s * Phaser.Math.Easing.Cubic.Out(k));
+      if (k < 0.35) { // звезда-вспышка в точке удара
+        const star: Phaser.Math.Vector2[] = [];
+        const R = r.size * 0.9 * s * (1 - k / 0.35), n = 8;
+        for (let i = 0; i < n * 2; i++) {
+          const a = (i / (n * 2)) * Math.PI * 2 + r.x, rr = i % 2 ? R * 0.4 : R;
+          star.push(new Phaser.Math.Vector2(c.x + Math.cos(a) * rr, c.y + Math.sin(a) * rr));
+        }
+        g.fillStyle(0xfff6c8, 0.95).fillPoints(star, true);
+      }
+    }
     for (const p of this.sparks) {
       const a = p.life / p.max;
-      const head = tx(p), tail = tx({ x: p.x - p.vx * 0.03, y: p.y - p.vy * 0.03 });
-      g.lineStyle(Math.max(1.5, p.size * s), p.color, a).lineBetween(tail.x, tail.y, head.x, head.y);
+      const head = tx(p), tail = tx({ x: p.x - p.vx * 0.035, y: p.y - p.vy * 0.035 });
+      g.lineStyle(Math.max(3, p.size * s), p.color, a).lineBetween(tail.x, tail.y, head.x, head.y);
     }
   }
 

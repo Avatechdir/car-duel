@@ -89,7 +89,7 @@ export interface BotParams {
 export const BOT_LEVELS: Record<BotLevel, BotParams> = {
   easy: {
     motor: { wheelTorque: 500, vehicleTorque: 500, vehicleMaxAngVelDeg: 40, wheelMaxAngVelDeg: 500 }, // [разбор]
-    airTiltTolDeg: 20, farTiltTolDeg: 45, nearTiltTolDeg: 30, reaction: 0.8, climbFrom: Infinity, climbChance: 0.3, hesitate: 0.4, boost: false,
+    airTiltTolDeg: 20, farTiltTolDeg: 45, nearTiltTolDeg: 25, reaction: 1, climbFrom: Infinity, climbChance: 0.3, hesitate: 0.5, boost: false,
   },
   medium: {
     motor: { wheelTorque: 900, vehicleTorque: 1500, vehicleMaxAngVelDeg: 40, wheelMaxAngVelDeg: 1050 }, // [разбор]

@@ -2,9 +2,13 @@
 // Запуск: node qa/browser/heatmap.mjs → qa/out/botduel/heatmap.png
 import { chromium } from 'playwright';
 import { readFileSync } from 'node:fs';
-const dir = new URL('../out/botduel/', import.meta.url);
-const data = JSON.parse(readFileSync(new URL('data.json', dir)));
-const html = `<html><body style="margin:0;background:#fff;font:14px system-ui"><div id=w style="display:grid;grid-template-columns:repeat(3,520px);gap:10px;padding:10px"></div>
+import { fileURLToPath } from 'node:url';
+// Аргументы: [data.json] [картинка.png] [колонок]; по умолчанию qa/out/botduel/.
+const IN = process.argv[2] ?? fileURLToPath(new URL('../out/botduel/data.json', import.meta.url));
+const OUT = process.argv[3] ?? fileURLToPath(new URL('../out/botduel/heatmap.png', import.meta.url));
+const COLS = Number(process.argv[4] ?? 3);
+const data = JSON.parse(readFileSync(IN));
+const html = `<html><body style="margin:0;background:#fff;font:14px system-ui"><div id=w style="display:grid;grid-template-columns:repeat(${COLS},520px);gap:10px;padding:10px"></div>
 <div style="padding:0 12px 10px;color:#333">Тепло: доля времени машинок в клетке 0.5 м (лог. шкала). Точки — где шлем проигравшего в момент гибели:
 <b style=color:#d62728>●</b> удар шлемом о соперника, <b style=color:#1f77b4>●</b> вода, <b style=color:#9467bd>●</b> перевернул соперник / сам, <b style=color:#2ca02c>●</b> за экраном.
 «Две площадки» приведены к виду «верхняя площадка слева».</div>
@@ -31,7 +35,8 @@ for (const [name, A] of Object.entries(data)) {
 </script></body></html>`;
 const b = await chromium.launch();
 const p = await b.newPage({ viewport: { width: 1600, height: 900 }, deviceScaleFactor: 2 });
+await p.setViewportSize({ width: COLS * 530 + 20, height: 900 });
 await p.setContent(html);
-await p.screenshot({ path: new URL('heatmap.png', dir).pathname, fullPage: true });
+await p.screenshot({ path: OUT, fullPage: true });
 await b.close();
-console.log('qa/out/botduel/heatmap.png');
+console.log(OUT);

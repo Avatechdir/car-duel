@@ -58,18 +58,10 @@ export const PLAYER_MOTOR: Motor = {
 };
 
 // Бот, уровень Medium из разбора.
+export type BotLevel = 'easy' | 'medium' | 'hard';
+
+// Общие для всех уровней числа поведения бота.
 export const BOT = {
-  motor: {
-    wheelTorque: 900, // [разбор]
-    vehicleTorque: 1500, // [разбор]
-    vehicleMaxAngVelDeg: 40, // [разбор]
-    wheelMaxAngVelDeg: 1050, // [разбор]
-  } as Motor,
-  // Допуски наклона подобраны симуляцией против стоящего игрока [на глаз; в разборе Medium: воздух 16°, земля 40°]:
-  // вдали бот держит машинку ровно, вблизи даёт ей встать на дыбы — так кузов накрывает шлем соперника.
-  airTiltTolDeg: 20,
-  farTiltTolDeg: 30,
-  nearTiltTolDeg: 70,
   nearDist: 4, // ближе этого — атака на дыбах [на глаз]
   stuckSpeed: 1, // [на глаз; в разборе 0.5]
   stuckTime: 1, // упёрлись: отъезжаем и разгоняемся снова [на глаз; в разборе 2]
@@ -77,6 +69,36 @@ export const BOT = {
   pitLookahead: 3, // радиус поиска ям: 2 в разборе, плюс половина машинки [на глаз]
   retreatDist: 8, // [разбор]
   retreatTiltDeg: 15, // [разбор]
+};
+
+// Уровни сложности. Мотор — из разбора (Easy / Medium / Hard). Допуски наклона: в воздухе из разбора,
+// на земле вдали — из разбора (45/40/35), вблизи — подобраны симуляцией: бот встаёт на дыбы и накрывает шлем [на глаз].
+// reaction — как часто бот меняет решение, с; climbFrom — с какой секунды раунда лезет повыше (Infinity — только когда
+// вода уже поднимается, и то не всегда) [на глаз].
+export interface BotParams {
+  motor: Motor;
+  airTiltTolDeg: number;
+  farTiltTolDeg: number;
+  nearTiltTolDeg: number;
+  reaction: number;
+  climbFrom: number;
+  climbChance: number;
+  hesitate: number; // доля решений «ничего не делать» — неуверенность новичка [на глаз]
+  boost: boolean; // усиление мотора по скорости, как у Hard в разборе
+}
+export const BOT_LEVELS: Record<BotLevel, BotParams> = {
+  easy: {
+    motor: { wheelTorque: 500, vehicleTorque: 500, vehicleMaxAngVelDeg: 40, wheelMaxAngVelDeg: 500 }, // [разбор]
+    airTiltTolDeg: 20, farTiltTolDeg: 45, nearTiltTolDeg: 30, reaction: 0.8, climbFrom: Infinity, climbChance: 0.3, hesitate: 0.4, boost: false,
+  },
+  medium: {
+    motor: { wheelTorque: 900, vehicleTorque: 1500, vehicleMaxAngVelDeg: 40, wheelMaxAngVelDeg: 1050 }, // [разбор]
+    airTiltTolDeg: 16, farTiltTolDeg: 40, nearTiltTolDeg: 70, reaction: 0.25, climbFrom: Infinity, climbChance: 1, hesitate: 0, boost: false,
+  },
+  hard: {
+    motor: { wheelTorque: 1100, vehicleTorque: 2500, vehicleMaxAngVelDeg: 40, wheelMaxAngVelDeg: 1200 }, // [разбор]
+    airTiltTolDeg: 14, farTiltTolDeg: 30, nearTiltTolDeg: 70, reaction: 0, climbFrom: 9, climbChance: 1, hesitate: 0, boost: true,
+  },
 };
 
 export const DECEL_FACTOR = 0.1; // гашение вращения кузова в воздухе [разбор]

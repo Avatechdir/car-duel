@@ -3,7 +3,7 @@ import { Body, Chain, Contact, Polygon, RevoluteJoint, Vec2, World } from 'planc
 import { Arena, buildArenas, SEESAW } from './arenas';
 import { Bot } from './bot';
 import { Car, PartState, Tag } from './car';
-import { BOT, CAR, PLAYER_MOTOR, RULES, WORLD } from './config';
+import { BotLevel, CAR, Motor, PLAYER_MOTOR, RULES, WORLD } from './config';
 
 export type Mode = 'pvp' | 'bot';
 export type Phase = 'countdown' | 'play' | 'slowmo' | 'fade' | 'matchover';
@@ -47,10 +47,14 @@ export class Match {
   freeze = 0; // стоп-кадр после удара по шлему, реальные секунды
   private bag: number[] = [];
   private bot: Bot | null;
+  motors: Motor[]; // мотор каждой машинки: у игрока свой, у бота — по уровню
+  boosts: boolean[]; // усиление мотора по скорости (бот Сложный)
   private pendingDeaths: { car: number; reason: RoundResult['reason']; depth?: number }[] = [];
 
-  constructor(readonly mode: Mode) {
-    this.bot = mode === 'bot' ? new Bot() : null;
+  constructor(readonly mode: Mode, readonly level: BotLevel = 'medium') {
+    this.bot = mode === 'bot' ? new Bot(level) : null;
+    this.motors = [PLAYER_MOTOR, this.bot ? this.bot.p.motor : PLAYER_MOTOR];
+    this.boosts = [false, !!this.bot?.p.boost];
     this.newRound();
   }
 
@@ -167,7 +171,7 @@ export class Match {
     const dirs = [inputs[0] ?? 0, inputs[1] ?? 0];
     if (this.bot) dirs[1] = this.bot.decide(this, 1, dt);
     this.inputs = canDrive ? dirs : [0, 0];
-    this.cars.forEach((c, i) => c.drive(this.inputs[i], this.bot && i === 1 ? BOT.motor : PLAYER_MOTOR, dt));
+    this.cars.forEach((c, i) => c.drive(this.inputs[i], this.boosts[i] ? boosted(this.motors[i], c) : this.motors[i], dt));
     // Во время отсчёта колёса на тормозе: машинки не скатываются со старта.
     if (this.phase === 'countdown') for (const c of this.cars) for (const w of c.wheels) w.setAngularVelocity(0);
 
@@ -226,4 +230,13 @@ export class Match {
       }),
     };
   }
+}
+
+// Усиление Hard из разбора: r = |скорость колеса| / максимум, множитель r·(r+1), ограничен 1…1.5.
+// (В разборе максимум ещё делится на радиус коллайдера; здесь берём долю от предела оборотов [упрощение].)
+function boosted(m: Motor, car: Car): Motor {
+  const w = Math.max(...car.wheels.map((b) => Math.abs(b.getAngularVelocity())));
+  const r = Math.min(1, w / ((m.wheelMaxAngVelDeg * Math.PI) / 180));
+  const k = Math.min(1.5, Math.max(1, r * (r + 1)));
+  return { ...m, wheelTorque: m.wheelTorque * k, vehicleTorque: m.vehicleTorque * k };
 }

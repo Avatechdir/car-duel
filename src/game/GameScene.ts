@@ -2,7 +2,7 @@
 import * as Phaser from 'phaser';
 import type { PartState } from '../sim/car';
 import { Match, Mode } from '../sim/match';
-import { RULES } from '../sim/config';
+import { BotLevel, RULES } from '../sim/config';
 import { drawArena, drawBackground, drawCarBody, drawCarShadow, drawHelmet, drawSeesaw, drawWater, drawWheel, TEAM } from './art';
 import { Effects } from './effects';
 
@@ -41,12 +41,15 @@ export class GameScene extends Phaser.Scene {
     super('game');
   }
 
-  init(data: { mode: Mode }) {
+  private level: BotLevel = 'medium';
+
+  init(data: { mode: Mode; level?: BotLevel }) {
     this.mode = data.mode;
+    this.level = data.level ?? 'medium';
   }
 
   create() {
-    this.match = new Match(this.mode);
+    this.match = new Match(this.mode, this.level);
     this.fx = new Effects();
     // Сцена переиспользуется Phaser'ом: тексты прошлого запуска уже уничтожены, начинаем с пустых списков.
     this.btnTexts = [];
@@ -132,7 +135,7 @@ export class GameScene extends Phaser.Scene {
   update(_t: number, deltaMs: number) {
     const m = this.match;
     if (m.phase === 'matchover' && (this.keys.SPACE.isDown || this.keys.ENTER.isDown) && m.phaseTime > 0.8) {
-      this.scene.restart({ mode: this.mode });
+      this.scene.restart({ mode: this.mode, level: this.level });
       return;
     }
     const dt = Math.min(deltaMs / 1000, 0.1);
@@ -232,7 +235,7 @@ export class GameScene extends Phaser.Scene {
     this.centerText.setPosition(W / 2, m.phase === 'matchover' || this.paused ? H * 0.36 : H / 2).setText(msg).setFontSize(portrait ? 30 : big);
 
     // Кнопки интерфейса: пауза в углу, на паузе и после партии «Ещё раз» / «Продолжить» и «Меню».
-    const restart = () => this.scene.restart({ mode: this.mode });
+    const restart = () => this.scene.restart({ mode: this.mode, level: this.level });
     const menu = () => this.scene.start('menu');
     const bw = Math.min(240, W * 0.4), bh = Math.max(48, Math.min(64, H * 0.12));
     this.uiButtons = [];

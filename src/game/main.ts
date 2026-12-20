@@ -1,28 +1,43 @@
 import * as Phaser from 'phaser';
 import { GameScene } from './GameScene';
+import type { BotLevel } from '../sim/config';
 
 class MenuScene extends Phaser.Scene {
+  private pickLevel = false;
+
   constructor() {
     super('menu');
   }
 
   create() {
+    this.pickLevel = false;
     const draw = () => {
       this.children.removeAll(true);
       const W = this.scale.width, H = this.scale.height;
+      const k = Math.min(1, H / 640, W / 480); // на маленьком экране всё мельче
+      const font = (px: number) => `${Math.round(px * k)}px`;
       this.add.rectangle(0, 0, W, H, 0x1d2430).setOrigin(0);
-      this.add.text(W / 2, H * 0.18, 'Car Duel', { fontFamily: 'system-ui', fontSize: '56px', fontStyle: 'bold', color: '#fff' }).setOrigin(0.5);
-      this.add.text(W / 2, H * 0.18 + 50, 'прототип: проверка физики и управления', { fontFamily: 'system-ui', fontSize: '18px', color: '#9aa4b2' }).setOrigin(0.5);
-      const button = (y: number, label: string, mode: 'pvp' | 'bot', color: number) => {
-        const r = this.add.rectangle(W / 2, y, Math.min(420, W - 40), 70, color).setInteractive({ useHandCursor: true });
-        this.add.text(W / 2, y, label, { fontFamily: 'system-ui', fontSize: '26px', color: '#fff' }).setOrigin(0.5);
-        r.on('pointerup', () => this.scene.start('game', { mode }));
+      this.add.text(W / 2, H * 0.14, 'Car Duel', { fontFamily: 'system-ui', fontSize: font(56), fontStyle: 'bold', color: '#fff' }).setOrigin(0.5);
+      const bw = Math.min(420, W - 40), bh = Math.round(64 * k), gap = Math.round(14 * k);
+      const button = (y: number, label: string, color: number, go: () => void) => {
+        const r = this.add.rectangle(W / 2, y, bw, bh, color).setInteractive({ useHandCursor: true });
+        this.add.text(W / 2, y, label, { fontFamily: 'system-ui', fontSize: font(26), color: '#fff' }).setOrigin(0.5);
+        r.on('pointerup', go);
       };
-      button(H * 0.45, 'Вдвоём на одном экране', 'pvp', 0xe5484d);
-      button(H * 0.45 + 90, 'Против бота', 'bot', 0x3e8ef7);
-      this.add.text(W / 2, H * 0.45 + 170,
-        'Красный: A / D · Синий: ← / →\nНа телефоне: кнопки ‹ › у краёв экрана\nI — отладка, Esc — меню',
-        { fontFamily: 'system-ui', fontSize: '16px', color: '#9aa4b2', align: 'center' }).setOrigin(0.5, 0);
+      let y = H * 0.32;
+      if (!this.pickLevel) {
+        button(y, 'Вдвоём на одном экране', 0xe5484d, () => this.scene.start('game', { mode: 'pvp' }));
+        button(y + bh + gap, 'Против бота', 0x3e8ef7, () => { this.pickLevel = true; draw(); });
+        y += 2 * (bh + gap);
+      } else {
+        this.add.text(W / 2, y - bh * 0.75, 'Сложность бота', { fontFamily: 'system-ui', fontSize: font(22), color: '#9aa4b2' }).setOrigin(0.5);
+        const levels: [string, BotLevel, number][] = [['Лёгкий', 'easy', 0x2f9e6b], ['Средний', 'medium', 0x3e8ef7], ['Сложный', 'hard', 0xb0413e]];
+        levels.forEach(([label, level, color], i) => button(y + i * (bh + gap), label, color, () => this.scene.start('game', { mode: 'bot', level })));
+        button(y + 3 * (bh + gap), 'Назад', 0x3a4256, () => { this.pickLevel = false; draw(); });
+        y += 4 * (bh + gap);
+      }
+      this.add.text(W / 2, Math.min(H - 8, y + 4), 'Красный: A / D · Синий: ← / →\nНа телефоне: кнопки ‹ › у краёв экрана',
+        { fontFamily: 'system-ui', fontSize: font(16), color: '#9aa4b2', align: 'center' }).setOrigin(0.5, 0);
     };
     draw();
     this.scale.on('resize', draw);

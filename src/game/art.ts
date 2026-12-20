@@ -137,6 +137,23 @@ export function drawSeesaw(g: G, tx: Tx, st: { x: number; y: number; a: number }
   g.fillStyle(0x6b7280).fillCircle(c.x, c.y, 0.3 * s).fillStyle(0x2d3340).fillCircle(c.x, c.y, 0.14 * s);
 }
 
+export function drawDrum(g: G, tx: Tx, st: { x: number; y: number; a: number }, shape: P[], s: number) {
+  const body = place(shape, st);
+  fill(g, tx, place(shape.map((p) => ({ x: p.x + 0.1, y: p.y - 0.14 })), st), 0x000000, 0.2);
+  fill(g, tx, body, 0x6b7a99);
+  fill(g, tx, place(shape.map((p) => ({ x: p.x * 0.72, y: p.y * 0.72 })), st), 0x58657f);
+  // Спицы: видно, как барабан крутится
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI;
+    const r = Math.hypot(shape[0].x, shape[0].y) * 0.7;
+    const [p1, p2] = place([{ x: Math.cos(a) * r, y: Math.sin(a) * r }, { x: -Math.cos(a) * r, y: -Math.sin(a) * r }], st).map(tx);
+    g.lineStyle(Math.max(2, 0.12 * s), 0x3a4256).lineBetween(p1.x, p1.y, p2.x, p2.y);
+  }
+  stroke(g, tx, body, Math.max(2, 0.08 * s), OUTLINE);
+  const c = tx(st);
+  g.fillStyle(0x2d3340).fillCircle(c.x, c.y, 0.35 * s);
+}
+
 export function drawWater(g: G, tx: Tx, wy: number, v: Arena['view'], t: number, W: number, H: number) {
   const wave = (amp: number, k: number, sp: number, off: number) => {
     const pts: P[] = [];

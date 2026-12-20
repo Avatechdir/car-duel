@@ -76,13 +76,14 @@ export class Match {
       ground.createFixture({ shape: new Chain(loop.map((p) => Vec2(p.x, p.y)), true), friction: WORLD.defaultFriction, userData: { kind: 'arena' } as Tag });
     }
     this.seesaws = this.arena.seesaws.map((s) => {
-      const b = this.world.createBody({ type: 'dynamic', position: Vec2(s.x, s.y), angularDamping: SEESAW.angularDamping });
+      const b = this.world.createBody({ type: 'dynamic', position: Vec2(s.x, s.y), angularDamping: s.damping ?? SEESAW.angularDamping });
       b.createFixture({ shape: new Polygon(s.shape.map((p) => Vec2(p.x, p.y))), density: 1, friction: WORLD.defaultFriction, userData: { kind: 'seesaw' } as Tag });
       const md = { mass: 0, center: Vec2(0, 0), I: 0 };
       b.getMassData(md);
       b.setMassData({ mass: SEESAW.mass, center: md.center, I: (md.I * SEESAW.mass) / md.mass });
       // В референсе ось держит заморозка позиции; шарнир к земле даёт то же самое. collideConnected: иначе качели проходят сквозь пол.
-      this.world.createJoint(new RevoluteJoint({ collideConnected: true, enableLimit: true, lowerAngle: -s.limit, upperAngle: s.limit }, ground, b, Vec2(s.x, s.y)));
+      // Барабан (без ограничителя) утоплен в дно и с ареной не сталкивается — только с машинками.
+      this.world.createJoint(new RevoluteJoint(isFinite(s.limit) ? { collideConnected: true, enableLimit: true, lowerAngle: -s.limit, upperAngle: s.limit } : {}, ground, b, Vec2(s.x, s.y)));
       return { body: b };
     });
     const [a, b] = this.arena.spawns;

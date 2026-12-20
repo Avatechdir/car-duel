@@ -3,7 +3,7 @@ import * as Phaser from 'phaser';
 import type { PartState } from '../sim/car';
 import { Match, Mode } from '../sim/match';
 import { BotLevel, RULES } from '../sim/config';
-import { drawArena, drawBackground, drawCarBody, drawCarShadow, drawHelmet, drawSeesaw, drawWater, drawWheel, TEAM } from './art';
+import { drawArena, drawBackground, drawCarBody, drawCarShadow, drawHelmet, drawSeesaw, drawDrum, drawWater, drawWheel, TEAM } from './art';
 import { Effects } from './effects';
 import { engineLabel, sound, soundLabel } from './audio';
 
@@ -218,12 +218,17 @@ export class GameScene extends Phaser.Scene {
     g.clear();
     drawBackground(g, W, H, t);
     drawWater(g, tx, m.waterY, m.arena.view, t, W, H);
-    drawArena(g, tx, m.arena, s);
-
-    m.curr.seesaws.forEach((cur, i) => {
+    // Барабан утоплен в дно: рисуем его до арены, чтобы нижняя часть пряталась под камнем.
+    const seesaw = (drum: boolean) => m.curr.seesaws.forEach((cur, i) => {
+      if ((m.arena.seesaws[i].kind === 'drum') !== drum) return;
       const pr = m.prev.seesaws[i] ?? cur;
-      drawSeesaw(g, tx, { x: pr.x + (cur.x - pr.x) * a, y: pr.y + (cur.y - pr.y) * a, a: lerpAngle(pr.a, cur.a, a) }, m.arena.seesaws[i].shape, s);
+      const st = { x: pr.x + (cur.x - pr.x) * a, y: pr.y + (cur.y - pr.y) * a, a: lerpAngle(pr.a, cur.a, a) };
+      if (drum) drawDrum(g, tx, st, m.arena.seesaws[i].shape, s);
+      else drawSeesaw(g, tx, st, m.arena.seesaws[i].shape, s);
     });
+    seesaw(true);
+    drawArena(g, tx, m.arena, s);
+    seesaw(false);
 
     const cars = m.curr.cars.map((parts, ci) => {
       const prev = m.prev.cars[ci] ?? parts;

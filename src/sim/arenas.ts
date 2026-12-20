@@ -11,7 +11,9 @@ export interface Seesaw {
   x: number; // ось
   y: number;
   shape: V[]; // выпуклый контур балки относительно оси, в начале раунда балка горизонтальна
-  limit: number; // ограничитель хода, радианы в каждую сторону
+  limit: number; // ограничитель хода, радианы в каждую сторону; Infinity — крутится свободно
+  kind?: 'plank' | 'drum'; // как рисовать: доска (по умолчанию) или каменный барабан
+  damping?: number; // угловое сопротивление, по умолчанию SEESAW.angularDamping
 }
 
 export interface Arena {
@@ -124,17 +126,6 @@ const DOME: V[] = [
 ];
 const DOME_VIEW = { x0: -15.5, y0: -8.5, x1: 15.5, y1: 11.5 };
 
-function dome(): Arena {
-  // Простая капсула: дуэль на изгибах. Разгон по стене, проезд по потолку и падение на соперника сверху.
-  const r = room(DOME);
-  // Невысокий бугор в центре (верх на 0.5 м над полом): подскок и атака сверху. Только дуга над полом, низ — под полом.
-  const bump = circle(0, -9.4, 3.4, 48).filter((p) => p.y > -7.2);
-  return finish({
-    name: 'Купол', view: DOME_VIEW, walls: r.walls, props: [bump], chains: [r.interior, bump],
-    floorY: -6.5, spawnX: 6.5, spawnFrom: -2, safe: [{ x: 0, y: -6 }], seesaws: [],
-  });
-}
-
 function twoShelves(turn: number): Arena {
   // Асимметрия как приём жанра: площадка у одной стены выше, у другой ниже, между ними низина.
   // Игроки стартуют на своих площадках. Вода приходит из низины, переживёт её тот, кто наверху:
@@ -146,7 +137,7 @@ function twoShelves(turn: number): Arena {
     { x: 12.6, y: -3.6 }, { x: 13.9, y: -1 }, { x: 14.2, y: 2 }, { x: 13.4, y: 5 }, { x: 11, y: 7.8 }, { x: 7, y: 9.4 },
     { x: 0, y: 10 }, // середина потолка
     { x: -7, y: 9.4 }, { x: -11, y: 7.8 }, { x: -13.4, y: 5 }, { x: -14.2, y: 2.5 }, { x: -13.8, y: -0.15 }, { x: -12.9, y: -1.85 },
-    { x: -11.4, y: -2.65 }, { x: -9.4, y: -2.75 }, { x: -8, y: -2.7 }, { x: -6.8, y: -3.15 }, { x: -1.8, y: -5.9 }, { x: -0.6, y: -6.25 },
+    { x: -11.4, y: -2.8 }, { x: -9.4, y: -2.75 }, { x: -8, y: -2.68 }, { x: -6.8, y: -3.15 }, { x: -1.8, y: -5.9 }, { x: -0.6, y: -6.25 },
   ];
   const per = 4, top = 12 * per;
   const interior = smooth(ctrl, per);
@@ -157,19 +148,7 @@ function twoShelves(turn: number): Arena {
     name: 'Две площадки', view: DOME_VIEW, walls: frameAround(interior, top).map(flipX), props: [], chains: [flipX(interior)],
     floorY: -6.3, spawnX: 0, safe: [{ x: -10 * s, y: -2.75 }], seesaws: [],
     // Нижний стартует у самого пандуса (на краю площадки), чтобы до верха было рукой подать [на глаз].
-    spawns: s > 0 ? [{ x: -11.6, y: -1.55 }, { x: 9.5, y: -3.15 }] : [{ x: -9.5, y: -3.15 }, { x: 11.6, y: -1.55 }],
-  });
-}
-
-function hump(): Arena {
-  const r = room([
-    { x: 0, y: -6 }, { x: 3.2, y: -6 }, { x: 6, y: -5.1 }, { x: 8, y: -5.5 }, { x: 10.5, y: -4.5 },
-    { x: 12.3, y: -2.2 }, { x: 12.8, y: 1 }, { x: 12, y: 4.4 }, { x: 9.5, y: 7 }, { x: 5.5, y: 8.4 }, { x: 0, y: 8.8 },
-  ]);
-  const h = circle(0, -6.6, 2.7, 40).filter((p) => p.y > -6.75); // только часть над полом, низ спрятан под полом
-  return finish({
-    name: 'Горб', view: { x0: -14, y0: -8, x1: 14, y1: 10.2 }, walls: r.walls, props: [h], chains: [r.interior, h],
-    floorY: -6, spawnX: 8, spawnFrom: 0, safe: [{ x: 0, y: -3.5 }], seesaws: [],
+    spawns: s > 0 ? [{ x: -10, y: -1.6 }, { x: 9.5, y: -3.15 }] : [{ x: -9.5, y: -3.15 }, { x: 10, y: -1.6 }],
   });
 }
 
@@ -221,28 +200,6 @@ function shore(edgeX: number, y0: number, xa: number, R: number, end: number, wa
 
 const mirrorPoly = (poly: V[]) => poly.map(flip).reverse();
 
-function seesawPit(): Arena {
-  // Яма до воды посередине, над ней на оси качели. Берега с трамплинами у стен.
-  // У краёв ямы горки: снаружи пологий подъём, сверху гребень чуть выше балки, внутрь склон под ~30°.
-  // На старте балка ровная и висит чуть ниже гребней — с обеих сторон на неё съезжают с горки.
-  // Кто заехал первым, опускает свой конец на 12° (ограничитель), конец ложится на внутренний склон горки,
-  // второй конец поднимается на ~2 м. Переехав ось, машинка перекидывает балку и съезжает по склону на другой гребень [на глаз].
-  const kicker: V[] = [
-    { x: 4.2, y: -2.1 }, { x: 4.9, y: -1.5 }, { x: 6.0, y: -0.85 }, { x: 6.8, y: -0.4 }, { x: 7.3, y: -0.3 },
-    { x: 8.2, y: -0.55 }, { x: 9.6, y: -1 },
-  ];
-  const r = shore(4.2, -1, 12.5, 4.6, 35, 1.3, -F, kicker);
-  const l = mirrorPoly(r);
-  // Уступы над трамплинами: с губы трамплина машинка вылетает вверх-внутрь и садится на уступ — там вода дойдёт позже.
-  const ledgeR = roundedBox(11.6, 4.6, 3.8, 0.8), ledgeL = roundedBox(-11.6, 4.6, 3.8, 0.8);
-  return finish({
-    name: 'Качели над ямой', view: { x0: -20.5, y0: -8, x1: 20.5, y1: 15 }, walls: [], props: [l, r, ledgeL, ledgeR], chains: [l, r, ledgeL, ledgeR],
-    floorY: -1, spawnX: 10.8, spawnFrom: 3, safe: [{ x: -10.8, y: -1 }, { x: 10.8, y: -1 }],
-    pits: [{ x0: -4.2, x1: 4.2, seesaw: true }],
-    seesaws: [{ x: 0, y: -0.6, shape: plank(10), limit: (12 * Math.PI) / 180 }],
-  });
-}
-
 function bowlIsland(): Arena {
   // Парящий остров-чаша: ровное дно, трамплины на обоих концах. Края загнуты внутрь, свалиться можно только вылетев.
   const pipeR = quarterPipe(8, -1, 3.4, 40); // края пониже: на них заезжают и разворачиваются, быстрая машинка вылетает вверх-внутрь
@@ -275,7 +232,99 @@ function twoIslands(): Arena {
   });
 }
 
+
+// ---------- Новые арены (по docs/arena-principles.md): ширина 8–10 машинок, старт в 3–5 машинках друг от друга,
+// в центре элемент, о который бьются шлемами, ям нет. Формы свои. ----------
+
+function bridge(): Arena {
+  // Мост: длинная полка посередине купола на 4.5 м над дном, обе машинки стартуют на ней.
+  // Падение с моста не смертельно — внизу дно, наверх возвращаются вылетом с изогнутой стены.
+  const r = room(DOME);
+  const deck = roundedBox(0, -2.6, 13, 1.2, 0.5);
+  return finish({
+    name: 'Мост', view: DOME_VIEW, walls: r.walls, props: [deck], chains: [r.interior, deck],
+    floorY: -6.5, spawnX: 0, safe: [{ x: 0, y: -2 }], seesaws: [],
+    spawns: [{ x: -4.8, y: -0.85 }, { x: 4.8, y: -0.85 }],
+  });
+}
+
+function centerSeesaw(): Arena {
+  // Большие качели в центре купола, машинки стартуют на их концах. Кто первым двинулся — наклоняет балку;
+  // ограничитель 18°, опущенный конец почти касается дна.
+  const r = room(DOME);
+  return finish({
+    name: 'Большие качели', view: DOME_VIEW, walls: r.walls, props: [], chains: [r.interior],
+    floorY: -6.5, spawnX: 0, safe: [{ x: -11, y: -3 }, { x: 11, y: -3 }], seesaws: [{ x: 0, y: -4.1, shape: plank(13), limit: (18 * Math.PI) / 180 }],
+    spawns: [{ x: -4.6, y: -2.75 }, { x: 4.6, y: -2.75 }],
+  });
+}
+
+function drum(): Arena {
+  // Барабан: тяжёлый каменный круг в центре дна вращается на оси. Наезжаешь — он проворачивается и подбрасывает.
+  // Арена «на удачу»: исход меньше зависит от мастерства.
+  const r = room(DOME);
+  return finish({
+    name: 'Барабан', view: DOME_VIEW, walls: r.walls, props: [], chains: [r.interior],
+    floorY: -6.5, spawnX: 6.6, spawnFrom: -2, safe: [{ x: -11, y: -3 }, { x: 11, y: -3 }],
+    // Барабан утоплен в дно: над полом торчит горб ~1.5 м, который проворачивается под колёсами.
+    seesaws: [{ x: 0, y: -8.0, shape: circle(0, 0, 3.0, 10), limit: Infinity, kind: 'drum', damping: 0.4 }],
+  });
+}
+
+function waves(): Arena {
+  // Волны: два бугра на дне, между ними ложбина, над ложбиной короткая полка — «царь горы» и угроза шлему.
+  const r = room([
+    { x: 0, y: -6.3 }, { x: 1.8, y: -6.1 }, { x: 3.6, y: -5.0 }, { x: 5.2, y: -4.5 }, { x: 6.8, y: -5.1 }, { x: 8.6, y: -5.6 },
+    { x: 10.6, y: -5.2 }, { x: 12.6, y: -3.4 }, { x: 13.8, y: -0.8 }, { x: 14.2, y: 2 }, { x: 13.4, y: 5 }, { x: 11, y: 7.8 },
+    { x: 7, y: 9.4 }, { x: 0, y: 10 },
+  ]);
+  const shelf = roundedBox(0, -0.6, 4.6, 1.1); // выше: над буграми проезжают, не цепляя шлемом
+  return finish({
+    name: 'Волны', view: DOME_VIEW, walls: r.walls, props: [shelf], chains: [r.interior, shelf],
+    floorY: -6.3, spawnX: 7.6, spawnFrom: -2, safe: [{ x: 0, y: 0 }], seesaws: [],
+  });
+}
+
+function step(turn: number): Arena {
+  // Ступень: правая половина дна выше левой на 1.4 м, между ними пологий подъём. Старт по обе стороны ступени,
+  // кто наверху — по очереди (зеркало каждый раз, как в «Двух площадках»).
+  const s = turn % 2 === 0 ? 1 : -1;
+  const ctrl: V[] = [
+    { x: 0, y: -5.7 }, { x: 1.4, y: -5.1 }, { x: 3, y: -5.0 }, { x: 8.5, y: -5.0 }, { x: 11.6, y: -4.2 }, { x: 13.4, y: -1.8 },
+    { x: 14.2, y: 1.6 }, { x: 13.4, y: 5 }, { x: 11, y: 7.8 }, { x: 7, y: 9.4 },
+    { x: 0, y: 10 }, // середина потолка
+    { x: -7, y: 9.4 }, { x: -11, y: 7.8 }, { x: -13.4, y: 5 }, { x: -14.2, y: 1.6 }, { x: -13.6, y: -2.2 }, { x: -12, y: -5.2 },
+    { x: -9.5, y: -6.4 }, { x: -3, y: -6.4 }, { x: -1.4, y: -6.3 },
+  ];
+  const per = 4, top = 10 * per;
+  const interior = smooth(ctrl, per);
+  interior[0].x = 0;
+  interior[top].x = 0;
+  const flipX = (pts: V[]) => (s > 0 ? pts : pts.map(flip).reverse());
+  return finish({
+    name: 'Ступень', view: DOME_VIEW, walls: frameAround(interior, top).map(flipX), props: [], chains: [flipX(interior)],
+    floorY: -6.4, spawnX: 0, safe: [{ x: 6 * s, y: -5 }], seesaws: [],
+    spawns: s > 0 ? [{ x: -5, y: -5.25 }, { x: 5, y: -3.85 }] : [{ x: -5, y: -3.85 }, { x: 5, y: -5.25 }],
+  });
+}
+
+function raft(): Arena {
+  // Плот: широкий парящий остров с бортиками по краям и низким горбом в центре. Свалиться можно только через бортик.
+  const top: V[] = [
+    { x: -12.4, y: -0.4 }, { x: -12, y: 0.8 }, { x: -11.4, y: 0.9 }, { x: -10.6, y: -0.4 }, { x: -9.6, y: -1.2 }, { x: -3.6, y: -1.2 },
+    { x: -2, y: -0.6 }, { x: 0, y: -0.3 }, { x: 2, y: -0.6 }, { x: 3.6, y: -1.2 }, { x: 9.6, y: -1.2 }, { x: 10.6, y: -0.4 },
+    { x: 11.4, y: 0.9 }, { x: 12, y: 0.8 }, { x: 12.4, y: -0.4 },
+  ];
+  const bottom: V[] = [{ x: 12, y: -2.6 }, { x: 8, y: -4.8 }, { x: 0, y: -5.6 }, { x: -8, y: -4.8 }, { x: -12, y: -2.6 }];
+  const poly = smooth([...top, ...bottom], 3).reverse();
+  return finish({
+    name: 'Плот', view: { x0: -17, y0: -8.5, x1: 17, y1: 11 }, walls: [], props: [poly], chains: [poly],
+    floorY: -1.2, spawnX: 5.2, spawnFrom: 3, safe: [{ x: 0, y: -0.3 }], seesaws: [],
+    pits: [{ x0: -99, x1: -12.4 }, { x0: 12.4, x1: 99 }],
+  });
+}
+
 // turn — сколько раз эта арена уже выпадала в партии (для арен, где стороны чередуются).
 export function buildArenas(turn = 0): Arena[] {
-  return [dome(), twoShelves(turn), hump(), seesawPit(), bowlIsland(), twoIslands()];
+  return [bridge(), centerSeesaw(), drum(), waves(), step(turn), raft(), twoShelves(turn), bowlIsland(), twoIslands()];
 }

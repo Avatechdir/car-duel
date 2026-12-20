@@ -33,7 +33,7 @@ async function open(view, dsf = 2) {
   page.on('pageerror', (e) => errors.push(`${view}: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(`${view}: ${m.text()}`); });
   await page.goto(URL);
-  await page.waitForTimeout(800);
+  await page.waitForTimeout(2500); // меню грузит спрайты машинок
   return { ctx, page };
 }
 const shot = (page, name) => page.screenshot({ path: join(OUT, name + '.png') });
@@ -53,13 +53,22 @@ async function tap(page, view, x, y) {
   if (VIEWS[view].hasTouch) await page.touchscreen.tap(x, y); else await page.mouse.click(x, y);
   await page.waitForTimeout(300);
 }
-// which: 'pvp' | 'easy' | 'medium' | 'hard'
+// Кнопка «Старт» на экране выбора машинки (раскладка MenuScene: ряд машинок у каждого игрока, против бота — один ряд).
+async function tapStart(page, view, rows) {
+  const { width: W, height: H } = VIEWS[view].viewport;
+  const k = Math.min(1, H / 640, W / 480), bh = Math.round(64 * k);
+  const cw = Math.min(150, (W - 40) / 5 - 8), chh = Math.round(Math.min(cw * 0.62, H * 0.19));
+  const rowY = (r) => H * 0.26 + 18 * k + r * (chh + 40 * k);
+  await tap(page, view, W / 2, rowY(rows - 1) + chh / 2 + 24 * k + bh / 2);
+}
+// which: 'pvp' | 'levels' | 'easy' | 'medium' | 'hard'. После выбора режима — экран машинок и «Старт».
 async function tapMenu(page, view, which) {
   const W = VIEWS[view].viewport.width;
-  if (which === 'pvp') return tap(page, view, W / 2, menuY(view, 0));
+  if (which === 'pvp') { await tap(page, view, W / 2, menuY(view, 0)); return tapStart(page, view, 2); }
   await tap(page, view, W / 2, menuY(view, 1));
   if (which === 'levels') return;
   await tap(page, view, W / 2, menuY(view, ['easy', 'medium', 'hard'].indexOf(which)));
+  await tapStart(page, view, 1);
 }
 async function toMenu(page) {
   await page.keyboard.press('Escape'); await page.waitForTimeout(150);
@@ -76,15 +85,19 @@ for (const view of Object.keys(VIEWS)) {
   const { ctx, page } = await open(view);
   await shot(page, `${view}-1-меню`);
   await tapMenu(page, view, 'pvp');
+  const portrait = VIEWS[view].hasTouch && VIEWS[view].viewport.height > VIEWS[view].viewport.width;
   const started = await waitPhase(page, 'play');
-  check(`${view}: из меню запускается игра вдвоём`, started);
+  // В вертикальном положении на телефоне игра стоит и просит повернуть телефон — это ожидаемо.
+  check(`${view}: из меню запускается игра вдвоём${portrait ? ' (вертикально: стоит на просьбе повернуть)' : ''}`, portrait ? !started : started);
   await page.waitForTimeout(600);
   await shot(page, `${view}-2-вдвоём`);
   await toMenu(page);
   await tapMenu(page, view, 'levels');
   await shot(page, `${view}-2б-уровни`);
   await tap(page, view, VIEWS[view].viewport.width / 2, menuY(view, 2));
-  check(`${view}: из меню запускается игра с ботом (сложный)`, await waitPhase(page, 'play') && (await page.evaluate(() => window.match.level)) === 'hard');
+  await tapStart(page, view, 1);
+  { const ok = await waitPhase(page, 'play'); const lvl = await page.evaluate(() => window.match?.level);
+    check(`${view}: из меню запускается игра с ботом (сложный)`, (portrait ? !ok : ok) && lvl === 'hard', `уровень ${lvl}`); }
   await page.waitForTimeout(1200);
   await shot(page, `${view}-3-бот`);
   await ctx.close();
@@ -132,6 +145,7 @@ for (const view of Object.keys(VIEWS)) {
   const btn = { rL: [pad + bs / 2, y], rR: [pad + bs + 10 + bs / 2, y], bL: [W - pad - 2 * bs - 10 + bs / 2, y], bR: [W - pad - bs / 2, y] };
   const touch = async (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
   async function hold(pts, label, want) {
+    await waitPhase(page, 'play', 8000); // между проверками раунд мог кончиться: ждём следующий
     await touch('touchStart', pts);
     await page.waitForTimeout(200);
     const s = await state(page);

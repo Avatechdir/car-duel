@@ -7,5 +7,5 @@ import { runDuels } from './duel-lib';
 
 seed(7);
 const N = Number(process.argv[2] ?? 100);
-runDuels(arenaNames().map((name) => ({ name, make: () => newMatch('pvp', name), mirror: name === 'Две площадки' })), N,
+runDuels(arenaNames().map((name) => ({ name, make: () => newMatch('pvp', name), mirror: ['Две площадки', 'Ступень', 'Ярусы'].includes(name) })), N,
   fileURLToPath(new URL('../out/botduel/data.json', import.meta.url)));

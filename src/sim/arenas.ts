@@ -82,21 +82,6 @@ function room(half: V[]) {
   return { interior, walls: frameAround(interior, (half.length - 1) * per) };
 }
 
-function roundedBox(cx: number, cy: number, w: number, h: number, r = 0.35): V[] {
-  const pts: V[] = [];
-  const corners = [
-    [cx + w / 2 - r, cy - h / 2 + r, -Math.PI / 2],
-    [cx + w / 2 - r, cy + h / 2 - r, 0],
-    [cx - w / 2 + r, cy + h / 2 - r, Math.PI / 2],
-    [cx - w / 2 + r, cy - h / 2 + r, Math.PI],
-  ];
-  for (const [x, y, a0] of corners) for (let i = 0; i <= 4; i++) {
-    const a = a0 + (i / 4) * (Math.PI / 2);
-    pts.push({ x: x + r * Math.cos(a), y: y + r * Math.sin(a) });
-  }
-  return pts;
-}
-
 function circle(cx: number, cy: number, r: number, n = 28): V[] {
   return Array.from({ length: n }, (_, i) => ({ x: cx + r * Math.cos((i / n) * 2 * Math.PI), y: cy + r * Math.sin((i / n) * 2 * Math.PI) }));
 }
@@ -116,10 +101,10 @@ function groundAt(chains: V[][], x: number, fromY: number): number {
 const flip = <T extends V>(p: T): T => ({ ...p, x: -p.x });
 const randSign = () => (Math.random() < 0.5 ? 1 : -1);
 
-function finish(a: Omit<Arena, 'spawns' | 'safePoints' | 'pits'> & { spawnX: number; spawnFrom?: number; safe: V[]; pits?: Arena['pits'] }): Arena {
+function finish(a: Omit<Arena, 'spawns' | 'safePoints' | 'pits'> & { spawnX: number; spawnFrom?: number; safe: V[]; pits?: Arena['pits']; spawns?: [V, V] }): Arena {
   const from = a.spawnFrom ?? 0;
   const y = (x: number) => groundAt(a.chains, x, from) + 1.15;
-  return { ...a, pits: a.pits ?? [], spawns: [{ x: -a.spawnX, y: y(-a.spawnX) }, { x: a.spawnX, y: y(a.spawnX) }], safePoints: a.safe };
+  return { ...a, pits: a.pits ?? [], spawns: a.spawns ?? [{ x: -a.spawnX, y: y(-a.spawnX) }, { x: a.spawnX, y: y(a.spawnX) }], safePoints: a.safe };
 }
 
 // Профиль купола: почти круглые концы, пол пологий [на глаз по пропорциям оригинала].
@@ -129,23 +114,37 @@ const DOME: V[] = [
 ];
 const DOME_VIEW = { x0: -15.5, y0: -8.5, x1: 15.5, y1: 11.5 };
 
-function domeShelf(): Arena {
+function dome(): Arena {
+  // Простая капсула: дуэль на изгибах. Разгон по стене, проезд по потолку и падение на соперника сверху.
   const r = room(DOME);
-  const shelf = roundedBox(0, 0.8, 9.5, 1.4);
   return finish({
-    name: 'Купол с полкой', view: DOME_VIEW, walls: r.walls, props: [shelf], chains: [r.interior, shelf],
-    floorY: -6.5, spawnX: 6.5, spawnFrom: -2, safe: [{ x: 0, y: 2 }], seesaws: [],
+    name: 'Купол', view: DOME_VIEW, walls: r.walls, props: [], chains: [r.interior],
+    floorY: -6.5, spawnX: 6.5, spawnFrom: -2, safe: [{ x: 0, y: -6 }], seesaws: [],
   });
 }
 
-function domeSteps(): Arena {
-  const r = room(DOME);
-  const s = randSign(); // лесенка то слева, то справа
-  // Полки ближе к центру и выше: машинка, разогнавшаяся по изгибу у стены, под них не ныряет шлемом [на глаз].
-  const shelves = [roundedBox(-4.6 * s, 0.4, 3.6, 1.1), roundedBox(0, 3.4, 4.2, 1.1), roundedBox(4.6 * s, 6.4, 3.4, 1.1)];
+function twoShelves(): Arena {
+  // Асимметрия как приём жанра: площадка у одной стены выше, у другой ниже, между ними низина.
+  // Игроки стартуют на своих площадках. Вода приходит из низины, переживёт её тот, кто наверху:
+  // нижнему нужно вовремя проехать через низину и заехать по длинному пандусу на верхнюю площадку,
+  // верхнему — не дать ему въехать или спихнуть вниз.
+  const s = randSign(); // верхняя площадка слева (s=1) или справа (s=-1)
+  const ctrl: V[] = [
+    { x: 0, y: -6.3 }, { x: 1.2, y: -6.2 }, { x: 3.2, y: -5.2 }, { x: 5.4, y: -4.1 }, { x: 6.6, y: -3.9 }, { x: 10.5, y: -3.9 },
+    { x: 12.6, y: -3.2 }, { x: 13.9, y: -1 }, { x: 14.2, y: 2 }, { x: 13.4, y: 5 }, { x: 11, y: 7.8 }, { x: 7, y: 9.4 },
+    { x: 0, y: 10 }, // середина потолка
+    { x: -7, y: 9.4 }, { x: -11, y: 7.8 }, { x: -13.4, y: 5 }, { x: -14.2, y: 2.5 }, { x: -13.6, y: 0.4 }, { x: -12.2, y: -0.8 },
+    { x: -9.4, y: -1 }, { x: -7.8, y: -1.15 }, { x: -6.6, y: -1.8 }, { x: -2.6, y: -5.3 }, { x: -1.2, y: -6.2 },
+  ];
+  const per = 4, top = 12 * per;
+  const interior = smooth(ctrl, per);
+  interior[0].x = 0;
+  interior[top].x = 0;
+  const flipX = (pts: V[]) => (s > 0 ? pts : pts.map(flip).reverse());
   return finish({
-    name: 'Лесенка', view: DOME_VIEW, walls: r.walls, props: shelves, chains: [r.interior, ...shelves],
-    floorY: -6.5, spawnX: 6.5, spawnFrom: -1.5, safe: [{ x: 0, y: 4.2 }], seesaws: [],
+    name: 'Две площадки', view: DOME_VIEW, walls: frameAround(interior, top).map(flipX), props: [], chains: [flipX(interior)],
+    floorY: -6.3, spawnX: 0, safe: [{ x: -10 * s, y: -1 }], seesaws: [],
+    spawns: s > 0 ? [{ x: -10, y: 0.15 }, { x: 8.5, y: -2.75 }] : [{ x: -8.5, y: -2.75 }, { x: 10, y: 0.15 }],
   });
 }
 
@@ -244,17 +243,16 @@ function bowlIsland(): Arena {
 }
 
 function twoIslands(): Arena {
-  // Два острова с трамплинами по внешним краям, разрыв посередине и полка над ним.
+  // Два острова с трамплинами по внешним краям и разрывом посередине: дуэль, перелёт через яму с трамплина.
   const r = shore(3.2, -1.6, 9.5, 4.2, 80, 1.2, -5.5);
   const l = mirrorPoly(r);
-  const shelf = roundedBox(0, 3.0, 7.5, 1.2);
   return finish({
-    name: 'Два острова', view: { x0: -19, y0: -8.5, x1: 19, y1: 14 }, walls: [], props: [l, r, shelf], chains: [l, r, shelf],
+    name: 'Два острова', view: { x0: -19, y0: -8.5, x1: 19, y1: 14 }, walls: [], props: [l, r], chains: [l, r],
     floorY: -1.6, spawnX: 7, spawnFrom: 0, safe: [{ x: -7, y: -1 }, { x: 7, y: -1 }],
     seesaws: [], pits: [{ x0: -99, x1: -15 }, { x0: -3.2, x1: 3.2 }, { x0: 15, x1: 99 }],
   });
 }
 
 export function buildArenas(): Arena[] {
-  return [domeShelf(), domeSteps(), hump(), seesawPit(), bowlIsland(), twoIslands()];
+  return [dome(), twoShelves(), hump(), seesawPit(), bowlIsland(), twoIslands()];
 }

@@ -24,17 +24,20 @@ export class Bot {
     const tilt = car.tilt() / DEG, oppTilt = opp.tilt() / DEG;
     this.timer = Math.max(0, this.timer - dt);
 
-    // 1. Застревание (упёрлись в стену или в соперника): отъезжаем и разгоняемся снова.
+    const dist = Math.abs(oppPos.x - pos.x);
+
+    // 1. Упёрлись (в стену или в соперника) и стоим: отъезжаем, разгоняемся и пробуем снова.
     const speed = car.body.getLinearVelocity().length();
     this.stuckTime = speed < BOT.stuckSpeed && this.state === 'attack' ? this.stuckTime + dt : 0;
     if (this.stuckTime > BOT.stuckTime) {
       this.state = 'unstick';
-      this.timer = 1;
+      this.timer = BOT.unstickTime;
       this.stuckTime = 0;
     }
 
     // 2. Выравнивание кузова. Газ +1 крутит кузов против часовой, -1 по часовой.
-    const tol = car.grounded ? BOT.groundTiltTolDeg : BOT.airTiltTolDeg;
+    // Вблизи соперника допуск большой: машинка встаёт на дыбы и накрывает его шлем.
+    const tol = !car.grounded ? BOT.airTiltTolDeg : dist < BOT.nearDist ? BOT.nearTiltTolDeg : BOT.farTiltTolDeg;
     if (Math.abs(tilt) > tol) return tilt > 0 ? -1 : 1;
     if (!car.grounded) return 0;
 
@@ -46,7 +49,6 @@ export class Bot {
     }
 
     // 4. Отступление: соперник рядом, наклонён сильнее и едет на нас. Монетка один раз за эпизод [разбор].
-    const dist = Math.abs(oppPos.x - pos.x);
     const oppComing = Math.sign(opp.body.getLinearVelocity().x) === Math.sign(pos.x - oppPos.x);
     const shouldRetreat = Math.abs(tilt) < 20 && Math.abs(oppTilt) > Math.abs(tilt) && oppComing && dist < BOT.retreatDist
       && Math.max(Math.abs(tilt), Math.abs(oppTilt)) >= BOT.retreatTiltDeg;
@@ -54,7 +56,7 @@ export class Bot {
       this.coinFlipped = true;
       if (Math.random() < 0.5) {
         this.state = 'retreat';
-        this.timer = 0.8;
+        this.timer = BOT.unstickTime;
       }
     }
     if (!shouldRetreat) this.coinFlipped = false;

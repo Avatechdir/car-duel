@@ -1,0 +1,9 @@
+{
+  "name": "car-duel-qa",
+  "private": true,
+  "type": "module",
+  "description": "Тесты car-duel: сценарии физики без браузера (sim/) и прогон в браузере (browser/)",
+  "devDependencies": {
+    "playwright": "1.61.1"
+  }
+}

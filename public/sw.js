@@ -20,7 +20,8 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET' || url.origin !== location.origin) return;
   const fresh = req.mode === 'navigate' || url.pathname.endsWith('.webmanifest');
   if (fresh) {
-    e.respondWith(fetch(req).then((res) => {
+    // no-cache: мимо HTTP-кеша браузера (GitHub Pages разрешает держать страницу 10 минут), иначе новая версия приходит с опозданием.
+    e.respondWith(fetch(req, { cache: 'no-cache' }).then((res) => {
       const copy = res.clone();
       caches.open(CACHE).then((c) => c.put(req, copy));
       return res;

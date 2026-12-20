@@ -34,6 +34,7 @@ export class GameScene extends Phaser.Scene {
   private buttons: Btn[] = [];
   private pressed = new Set<Btn>();
   private fx = new Effects();
+  private safe = { top: 0, right: 0, bottom: 0, left: 0 };
   private paused = false;
   private uiButtons: UiBtn[] = [];
   private uiTexts: Phaser.GameObjects.Text[] = [];
@@ -131,25 +132,29 @@ export class GameScene extends Phaser.Scene {
   private layout() {
     const W = this.scale.width, H = this.scale.height;
     const v = this.match.arena.view;
-    this.s = Math.min(W / (v.x1 - v.x0), H / (v.y1 - v.y0));
-    this.ox = W / 2 - ((v.x0 + v.x1) / 2) * this.s;
+    const sa = safeInsets();
+    this.safe = sa;
+    // Арена вписывается в безопасную зону (без выреза и полоски «домой»), фон рисуется на весь экран.
+    const SW = W - sa.left - sa.right;
+    this.s = Math.min(SW / (v.x1 - v.x0), H / (v.y1 - v.y0));
+    this.ox = sa.left + SW / 2 - ((v.x0 + v.x1) / 2) * this.s;
     this.oy = H / 2 + ((v.y0 + v.y1) / 2) * this.s;
     const sh = this.fx.shakeOffset();
     this.ox += sh.x * this.s;
     this.oy += sh.y * this.s;
 
     const bs = Math.round(Math.min(110, Math.max(70, H * 0.17), (W - 28 - 40) / 4)); // в портрете четыре кнопки должны влезть в ширину
-    const pad = 14, y = H - bs - pad;
+    const pad = 14, y = H - bs - pad - sa.bottom;
     this.buttons = this.mode === 'pvp'
       ? [
-          { player: 0, dir: -1, x: pad, y, w: bs, h: bs, label: '‹' },
-          { player: 0, dir: 1, x: pad + bs + 10, y, w: bs, h: bs, label: '›' },
-          { player: 1, dir: -1, x: W - pad - 2 * bs - 10, y, w: bs, h: bs, label: '‹' },
-          { player: 1, dir: 1, x: W - pad - bs, y, w: bs, h: bs, label: '›' },
+          { player: 0, dir: -1, x: pad + sa.left, y, w: bs, h: bs, label: '‹' },
+          { player: 0, dir: 1, x: pad + sa.left + bs + 10, y, w: bs, h: bs, label: '›' },
+          { player: 1, dir: -1, x: W - sa.right - pad - 2 * bs - 10, y, w: bs, h: bs, label: '‹' },
+          { player: 1, dir: 1, x: W - sa.right - pad - bs, y, w: bs, h: bs, label: '›' },
         ]
       : [
-          { player: 0, dir: -1, x: pad, y, w: bs, h: bs, label: '‹' },
-          { player: 0, dir: 1, x: W - pad - bs, y, w: bs, h: bs, label: '›' },
+          { player: 0, dir: -1, x: pad + sa.left, y, w: bs, h: bs, label: '‹' },
+          { player: 0, dir: 1, x: W - sa.right - pad - bs, y, w: bs, h: bs, label: '›' },
         ];
   }
 
@@ -303,7 +308,7 @@ export class GameScene extends Phaser.Scene {
       this.uiButtons.push({ x: W / 2 + sw / 2 + 8, y: sy, w: small, h: bh, label: '+', action: () => sound.setVolume(sound.volume + 0.1) });
       this.uiButtons.push({ x: W / 2 - sw / 2, y: sy + bh + 10, w: sw, h: bh, label: engineLabel(), action: () => sound.toggleEngine() });
     } else if (!portrait) {
-      this.uiButtons.push({ x: W - 56, y: 8, w: 48, h: 48, label: 'II', action: () => (this.paused = true) });
+      this.uiButtons.push({ x: W - 56 - this.safe.right, y: 8 + this.safe.top, w: 48, h: 48, label: 'II', action: () => (this.paused = true) });
     }
     if (this.paused || portrait) ui.fillStyle(0x000000, 0.55).fillRect(0, 0, W, H);
     this.uiTexts.forEach((t) => t.setVisible(false));
@@ -347,4 +352,12 @@ function lerpPart(a: PartState, b: PartState, t: number): PartState {
 
 function resultReason(r: string): string {
   return r === 'вода' ? 'шлем в воде' : r === 'за экраном' ? 'вылет за экран' : 'удар шлемом';
+}
+
+// Отступы безопасной зоны iPhone (вырез, полоска «домой») из CSS env(), через скрытый #safe в index.html.
+function safeInsets() {
+  const el = document.getElementById('safe');
+  if (!el) return { top: 0, right: 0, bottom: 0, left: 0 };
+  const cs = getComputedStyle(el), n = (v: string) => parseFloat(v) || 0;
+  return { top: n(cs.paddingTop), right: n(cs.paddingRight), bottom: n(cs.paddingBottom), left: n(cs.paddingLeft) };
 }

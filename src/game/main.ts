@@ -75,3 +75,8 @@ new Phaser.Game({
   audio: { noAudio: true }, // звук свой (src/game/audio.ts), второй аудиоконтекст Phaser не нужен
   scene: [MenuScene, GameScene],
 });
+
+// Установка на телефон: сервис-воркер даёт запуск без сети (только в собранной версии).
+if (!import.meta.env.DEV && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => void navigator.serviceWorker.register('./sw.js'));
+}

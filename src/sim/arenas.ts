@@ -11,6 +11,7 @@ export interface Seesaw {
   x: number; // ось
   y: number;
   shape: V[]; // выпуклый контур балки относительно оси, в начале раунда балка горизонтальна
+  limit: number; // ограничитель хода, радианы в каждую сторону
 }
 
 export interface Arena {
@@ -130,11 +131,11 @@ function twoShelves(): Arena {
   // верхнему — не дать ему въехать или спихнуть вниз.
   const s = randSign(); // верхняя площадка слева (s=1) или справа (s=-1)
   const ctrl: V[] = [
-    { x: 0, y: -6.3 }, { x: 1.2, y: -6.2 }, { x: 3.2, y: -5.2 }, { x: 5.4, y: -4.1 }, { x: 6.6, y: -3.9 }, { x: 10.5, y: -3.9 },
-    { x: 12.6, y: -3.2 }, { x: 13.9, y: -1 }, { x: 14.2, y: 2 }, { x: 13.4, y: 5 }, { x: 11, y: 7.8 }, { x: 7, y: 9.4 },
+    { x: 0, y: -6.3 }, { x: 1.6, y: -6.2 }, { x: 3.4, y: -5.2 }, { x: 5.4, y: -4.4 }, { x: 6.6, y: -4.3 }, { x: 10.5, y: -4.3 },
+    { x: 12.6, y: -3.6 }, { x: 13.9, y: -1 }, { x: 14.2, y: 2 }, { x: 13.4, y: 5 }, { x: 11, y: 7.8 }, { x: 7, y: 9.4 },
     { x: 0, y: 10 }, // середина потолка
-    { x: -7, y: 9.4 }, { x: -11, y: 7.8 }, { x: -13.4, y: 5 }, { x: -14.2, y: 2.5 }, { x: -13.6, y: 0.4 }, { x: -12.2, y: -0.8 },
-    { x: -9.4, y: -1 }, { x: -7.8, y: -1.15 }, { x: -6.6, y: -1.8 }, { x: -2.6, y: -5.3 }, { x: -1.2, y: -6.2 },
+    { x: -7, y: 9.4 }, { x: -11, y: 7.8 }, { x: -13.4, y: 5 }, { x: -14.2, y: 2.5 }, { x: -13.8, y: 0 }, { x: -12.9, y: -1.7 },
+    { x: -11.4, y: -2.5 }, { x: -9.4, y: -2.6 }, { x: -8, y: -2.55 }, { x: -6.8, y: -3.0 }, { x: -1.8, y: -5.9 }, { x: -0.6, y: -6.25 },
   ];
   const per = 4, top = 12 * per;
   const interior = smooth(ctrl, per);
@@ -143,8 +144,8 @@ function twoShelves(): Arena {
   const flipX = (pts: V[]) => (s > 0 ? pts : pts.map(flip).reverse());
   return finish({
     name: 'Две площадки', view: DOME_VIEW, walls: frameAround(interior, top).map(flipX), props: [], chains: [flipX(interior)],
-    floorY: -6.3, spawnX: 0, safe: [{ x: -10 * s, y: -1 }], seesaws: [],
-    spawns: s > 0 ? [{ x: -10, y: 0.15 }, { x: 8.5, y: -2.75 }] : [{ x: -8.5, y: -2.75 }, { x: 10, y: 0.15 }],
+    floorY: -6.3, spawnX: 0, safe: [{ x: -10 * s, y: -2.6 }], seesaws: [],
+    spawns: s > 0 ? [{ x: -10.2, y: -1.4 }, { x: 8.5, y: -3.15 }] : [{ x: -8.5, y: -3.15 }, { x: 10.2, y: -1.4 }],
   });
 }
 
@@ -191,10 +192,10 @@ function pipeShell(xa: number, y0: number, R: number, end: number, wall: number,
 
 // Правая половина «берега»: край у ямы, ровная площадка, трамплин.
 // bottom = -F — берег уходит под рамку, над губой стенка до верха; иначе это парящий остров с килем.
-function shore(edgeX: number, y0: number, xa: number, R: number, end: number, wall: number, bottom: number): V[] {
+function shore(edgeX: number, y0: number, xa: number, R: number, end: number, wall: number, bottom: number, edgeProfile?: V[]): V[] {
   const pipe = quarterPipe(xa, y0, R, end);
   const tip = pipe[pipe.length - 1];
-  const edge: V[] = [{ x: edgeX, y: y0 - 0.5 }, { x: edgeX + 0.15, y: y0 - 0.1 }, { x: edgeX + 0.5, y: y0 }];
+  const edge: V[] = edgeProfile ?? [{ x: edgeX, y: y0 - 0.5 }, { x: edgeX + 0.15, y: y0 - 0.1 }, { x: edgeX + 0.5, y: y0 }];
   if (bottom <= -F + 1) {
     // Берег у рамки: от губы трамплина стенка до самого верха, вылететь вбок нельзя.
     return [...edge, ...pipe, { x: tip.x, y: F }, { x: F, y: F }, { x: F, y: bottom }, { x: edgeX, y: bottom }].reverse();
@@ -209,17 +210,22 @@ function shore(edgeX: number, y0: number, xa: number, R: number, end: number, wa
 const mirrorPoly = (poly: V[]) => poly.map(flip).reverse();
 
 function seesawPit(): Arena {
-  // Яма до воды посередине, над ней в воздухе качели на оси. Берега с трамплинами у стен.
-  const r = shore(3.8, -1, 12.5, 4.6, 35, 1.3, -F);
+  // Яма до воды посередине, над ней на оси качели. Берега с трамплинами у стен.
+  // У краёв ямы горки: снаружи пологий подъём, сверху гребень чуть выше балки, внутрь склон под ~30°.
+  // На старте балка ровная и висит чуть ниже гребней — с обеих сторон на неё съезжают с горки.
+  // Кто заехал первым, опускает свой конец на 12° (ограничитель), конец ложится на внутренний склон горки,
+  // второй конец поднимается на ~2 м. Переехав ось, машинка перекидывает балку и съезжает по склону на другой гребень [на глаз].
+  const kicker: V[] = [
+    { x: 4.2, y: -2.1 }, { x: 4.9, y: -1.5 }, { x: 6.0, y: -0.85 }, { x: 6.8, y: -0.4 }, { x: 7.3, y: -0.3 },
+    { x: 8.2, y: -0.55 }, { x: 9.6, y: -1 },
+  ];
+  const r = shore(4.2, -1, 12.5, 4.6, 35, 1.3, -F, kicker);
   const l = mirrorPoly(r);
   return finish({
     name: 'Качели над ямой', view: { x0: -20.5, y0: -8, x1: 20.5, y1: 15 }, walls: [], props: [l, r], chains: [l, r],
-    floorY: -1, spawnX: 10, spawnFrom: 3, safe: [{ x: -10, y: -1 }, { x: 10, y: -1 }],
-    pits: [{ x0: -3.8, x1: 3.8 }],
-    // Балка длиннее ямы, в начале раунда висит ровно, концы на 0.45 м над площадками (колесо радиусом 0.49 въезжает
-    // с ходу) — заехать можно с обеих сторон. Кто заехал первым, опускает свой конец на площадку, второй конец
-    // поднимается на ~1 м, и второму заехать уже нельзя, пока балка не перевалится [на глаз].
-    seesaws: [{ x: 0, y: -1 + 0.45 + 0.15 - 0.2, shape: plank(9.4) }],
+    floorY: -1, spawnX: 10.8, spawnFrom: 3, safe: [{ x: -10.8, y: -1 }, { x: 10.8, y: -1 }],
+    pits: [{ x0: -4.2, x1: 4.2 }],
+    seesaws: [{ x: 0, y: -0.6, shape: plank(10), limit: (12 * Math.PI) / 180 }],
   });
 }
 

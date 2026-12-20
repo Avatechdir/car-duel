@@ -80,7 +80,7 @@ export class Match {
       b.getMassData(md);
       b.setMassData({ mass: SEESAW.mass, center: md.center, I: (md.I * SEESAW.mass) / md.mass });
       // В референсе ось держит заморозка позиции; шарнир к земле даёт то же самое. collideConnected: иначе качели проходят сквозь пол.
-      this.world.createJoint(new RevoluteJoint({ collideConnected: true }, ground, b, Vec2(s.x, s.y)));
+      this.world.createJoint(new RevoluteJoint({ collideConnected: true, enableLimit: true, lowerAngle: -s.limit, upperAngle: s.limit }, ground, b, Vec2(s.x, s.y)));
       return { body: b };
     });
     const [a, b] = this.arena.spawns;

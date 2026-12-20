@@ -309,18 +309,22 @@ function step(turn: number): Arena {
 }
 
 function raft(): Arena {
-  // Плот: широкий парящий остров с бортиками по краям и низким горбом в центре. Свалиться можно только через бортик.
-  const top: V[] = [
-    { x: -12.4, y: -0.4 }, { x: -12, y: 0.8 }, { x: -11.4, y: 0.9 }, { x: -10.6, y: -0.4 }, { x: -9.6, y: -1.2 }, { x: -3.6, y: -1.2 },
-    { x: -2, y: -0.6 }, { x: 0, y: -0.3 }, { x: 2, y: -0.6 }, { x: 3.6, y: -1.2 }, { x: 9.6, y: -1.2 }, { x: 10.6, y: -0.4 },
-    { x: 11.4, y: 0.9 }, { x: 12, y: 0.8 }, { x: 12.4, y: -0.4 },
-  ];
-  const bottom: V[] = [{ x: 12, y: -2.6 }, { x: 8, y: -4.8 }, { x: 0, y: -5.6 }, { x: -8, y: -4.8 }, { x: -12, y: -2.6 }];
-  const poly = smooth([...top, ...bottom], 3).reverse();
+  // Плот: широкий парящий остров с низким горбом в центре. Края — полные изгибы, загнутые внутрь на 70° за вертикаль:
+  // разогнавшаяся машинка взлетает по ним вверх и возвращается на плот, а не вылетает за карту.
+  const xa = 8.6, y0 = -1.2, R = 3.2, end = 70;
+  const pipeR = quarterPipe(xa, y0, R, end);
+  const pipeL = pipeR.map(flip).reverse();
+  const hump: V[] = [{ x: -3.6, y: y0 }, { x: -2.6, y: -0.98 }, { x: -1.4, y: -0.52 }, { x: 0, y: -0.32 }, { x: 1.4, y: -0.52 }, { x: 2.6, y: -0.98 }, { x: 3.6, y: y0 }];
+  const shellR = pipeShell(xa, y0, R, end, 1.0, -30);
+  const lastR = shellR[shellR.length - 1];
+  const shellL = shellR.map(flip).reverse();
+  const keel = [{ x: 9.5, y: -4.4 }, { x: 0, y: -5.6 }, { x: -9.5, y: -4.4 }];
+  // Обход: левая губа → дно с горбом → правая губа → наружная сторона правого края → киль → наружная сторона левого края.
+  const poly = [...pipeL, ...hump, ...pipeR, ...shellR,
+    { x: lastR.x - 0.5, y: lastR.y - 1.2 }, ...keel, { x: -lastR.x + 0.5, y: lastR.y - 1.2 }, ...shellL].reverse();
   return finish({
-    name: 'Плот', view: { x0: -17, y0: -8.5, x1: 17, y1: 11 }, walls: [], props: [poly], chains: [poly],
+    name: 'Плот', view: { x0: -17, y0: -8.5, x1: 17, y1: 13 }, walls: [], props: [poly], chains: [poly],
     floorY: -1.2, spawnX: 5.2, spawnFrom: 3, safe: [{ x: 0, y: -0.3 }], seesaws: [],
-    pits: [{ x0: -99, x1: -12.4 }, { x0: 12.4, x1: 99 }],
   });
 }
 

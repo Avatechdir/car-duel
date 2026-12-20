@@ -23,9 +23,12 @@ type Any = any; // eslint-disable-line
 export function onArena(m: Match, name: string) {
   const idx = buildArenas().findIndex((a) => a.name === name);
   if (idx < 0) throw new Error('нет арены ' + name);
+  // Чередуем «turn», как в партии (у «Двух площадок» верхний старт меняется каждый раз), иначе каждый новый Match стартует с turn 0.
+  (m as Any).plays[idx] = turnCounter[name] = (turnCounter[name] ?? -1) + 1; // nextArena прибавит 1 и возьмёт turn = это число
   (m as Any).bag = [idx];
   (m as Any).newRound();
 }
+const turnCounter: Record<string, number> = {};
 
 export function arenaNames(): string[] {
   return buildArenas().map((a) => a.name);

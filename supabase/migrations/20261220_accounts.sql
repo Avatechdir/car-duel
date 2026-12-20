@@ -33,7 +33,7 @@ create policy "profiles: свой" on public.profiles for select to authenticate
 -- Кошелёк и покупки. car/color/paint — что сейчас выбрано (null = цвет команды / без раскраски).
 create table public.progress (
   user_id         uuid primary key references auth.users on delete cascade,
-  coins           integer not null default 0 check (coins >= 0),
+  coins           integer not null default 300 check (coins >= 0), -- стартовая сумма, у гостя START_COINS в src/game/account.ts
   owned           text[]  not null default '{zhuk}',
   car             text    not null default 'zhuk',
   color           text,
@@ -74,8 +74,8 @@ create trigger on_auth_user_created after insert on auth.users
   for each row execute function public.handle_new_user();
 
 -- Награда за матч. Правила те же, что у гостя в игре (src/game/account.ts, matchReward):
--- против бота: раунд +10, победа в матче +50, поражение +15; Лёгкий ×0,5, Средний ×1, Сложный ×1,5;
--- первый матч дня ×2. Вдвоём на одном экране: +30 за матч, без множителей.
+-- против бота: раунд +10, победа в матче +50, за проигранный матч бонуса нет; Лёгкий ×0,5, Средний ×1, Сложный ×1,5;
+-- первый матч дня с наградой ×2 (матч без монет бонус не тратит). Вдвоём на одном экране: +30 за матч, без множителей.
 -- Матч чаще раза в 20 секунд не награждается (защита от накрутки).
 create function public.record_match(p_mode text, p_level text, p_arena text, p_my int, p_their int)
 returns integer
@@ -94,9 +94,9 @@ begin
   select * into pr from public.progress where user_id = uid for update;
   if p_mode = 'bot' then
     won := p_my > p_their;
-    reward := p_my * 10 + case when won then 50 else 15 end;
+    reward := p_my * 10 + case when won then 50 else 0 end;
     reward := reward * case p_level when 'easy' then 0.5 when 'hard' then 1.5 else 1 end;
-    if pr.last_bonus_day is distinct from current_date then
+    if reward > 0 and pr.last_bonus_day is distinct from current_date then
       reward := reward * 2;
       bonus := true;
     end if;
@@ -144,7 +144,7 @@ begin
 end $$;
 
 -- Перенос гостевого прогресса сразу после регистрации, один раз на аккаунт.
--- Монеты гостя ограничены 20 000, покупки — только существующие вещи, матчи идут в историю без награды.
+-- Монеты гостя заменяют стартовую сумму аккаунта (в них она уже есть), не больше 20 000, покупки — только существующие вещи, матчи идут в историю без награды.
 create function public.claim_guest(p_coins int, p_owned text[], p_car text, p_color text, p_paint text, p_matches jsonb)
 returns void
 language plpgsql security definer set search_path = '' as $$
@@ -154,7 +154,7 @@ declare
 begin
   if uid is null then raise exception 'not signed in'; end if;
   update public.progress set
-      coins = coins + least(greatest(coalesce(p_coins, 0), 0), 20000),
+      coins = least(greatest(coalesce(p_coins, 0), 0), 20000),
       owned = array(select distinct unnest(owned || coalesce(p_owned, '{}')) intersect select id from public.items),
       guest_claimed = true, updated_at = now()
     where user_id = uid and not guest_claimed;
@@ -173,6 +173,10 @@ begin
     end;
   end loop;
 end $$;
+
+-- Чтение таблиц через API (строки всё равно ограничены политиками выше).
+grant select on public.items to anon, authenticated;
+grant select on public.profiles, public.progress, public.matches to authenticated;
 
 -- Функции доступны только вошедшим игрокам.
 revoke execute on function public.record_match, public.buy_item, public.equip, public.claim_guest from public, anon;

@@ -8,6 +8,8 @@ import type { Mode } from '../sim/match';
 const supabase = createClient('https://eonqtafobcaoplrvhrcv.supabase.co', 'sb_publishable_kJmDpE_jUHZAxnn5ppPZoA_bbMRq6-R');
 
 const GUEST_KEY = 'car-duel-guest';
+// Стартовая сумма нового игрока. На сервере она же — default у progress.coins в supabase/migrations.
+export const START_COINS = 300;
 
 interface GuestMatch { mode: Mode; level: BotLevel | null; arena: string | null; my: number; their: number; won: boolean | null; at: string }
 interface Wallet { coins: number; owned: string[]; car: string; color: string | null; paint: string | null }
@@ -31,13 +33,13 @@ const today = () => new Date().toISOString().slice(0, 10); // день по UTC,
 // Награда за матч. Те же правила, что в record_match на сервере.
 export function matchReward(mode: Mode, level: BotLevel, my: number, their: number, firstToday: boolean): number {
   if (mode !== 'bot') return 30;
-  const base = my * 10 + (my > their ? 50 : 15);
+  const base = my * 10 + (my > their ? 50 : 0);
   const mult = level === 'easy' ? 0.5 : level === 'hard' ? 1.5 : 1;
   return Math.round(base * mult * (firstToday ? 2 : 1));
 }
 
 function freshGuest(): Guest {
-  return { coins: 0, owned: ['zhuk'], car: 'zhuk', color: null, paint: null, bonusDay: null, matches: [] };
+  return { coins: START_COINS, owned: ['zhuk'], car: 'zhuk', color: null, paint: null, bonusDay: null, matches: [] };
 }
 
 function loadGuest(): Guest {
@@ -154,7 +156,8 @@ class Account {
     const won = mode === 'bot' ? my > their : null;
     if (this.state.username === null) {
       const g = loadGuest();
-      const firstToday = mode === 'bot' && g.bonusDay !== today();
+      // Бонус дня тратится только на матч, за который есть монеты.
+      const firstToday = mode === 'bot' && g.bonusDay !== today() && matchReward(mode, level, my, their, false) > 0;
       const coins = matchReward(mode, level, my, their, firstToday);
       if (firstToday) g.bonusDay = today();
       g.coins += coins;

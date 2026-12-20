@@ -28,9 +28,18 @@ const css = `
 
 let root: HTMLDivElement | null = null;
 
+// Пока окно открыто, игра под ним не должна ловить нажатия: Phaser слушает отпускание мыши на всём окне,
+// и нажатие на кнопку окна иначе срабатывает ещё и на кнопке меню под ним.
+let blockGame: (blocked: boolean) => void = () => {};
+export function onOverlayChange(f: (blocked: boolean) => void) {
+  blockGame = f;
+}
+
 export function closeAccount() {
-  root?.remove();
+  if (!root) return;
+  root.remove();
   root = null;
+  setTimeout(() => blockGame(false)); // после того как текущее нажатие закончится
 }
 
 // Затемнение с окном поверх игры; им же пользуется магазин (shop-ui.ts). Открыто одно окно за раз.
@@ -41,14 +50,15 @@ export function openOverlay(): HTMLDivElement {
     st.textContent = css;
     document.head.append(st);
   }
-  closeAccount();
+  root?.remove();
   root = document.createElement('div');
   root.id = 'acc';
   // Клик по затемнению вокруг окна закрывает его.
-  root.addEventListener('pointerdown', (e) => { if (e.target === root) closeAccount(); });
+  root.addEventListener('click', (e) => { if (e.target === root) closeAccount(); });
   // Клавиши в полях не должны уходить в игру.
   root.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') closeAccount(); });
   document.body.append(root);
+  blockGame(true);
   return root;
 }
 

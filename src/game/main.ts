@@ -8,7 +8,7 @@ import { ladderHooks, RACERS, setLadderHooks } from './ladder';
 import type { Temper } from '../sim/racers';
 import { engineLabel, sound, soundLabel } from './audio';
 import { account, coinsText, ladderPrize, TROPHY_IDS } from './account';
-import { closeAccount, openAccount } from './account-ui';
+import { closeAccount, onOverlayChange, openAccount } from './account-ui';
 import { openShop } from './shop-ui';
 import { CAR_PRICE, COLORS, PAINTS, TEAM_LOOK, colorById, type Livery } from './shopCatalog';
 
@@ -228,6 +228,7 @@ class MenuScene extends Phaser.Scene {
     redrawMenu = draw;
     this.scale.on('resize', draw);
     const offAccount = account.onChange(draw);
+    onOverlayChange((blocked) => (this.input.enabled = !blocked));
     this.events.once('shutdown', () => {
       this.scale.off('resize', draw);
       offAccount();

@@ -5,7 +5,7 @@ import { Bot } from './bot';
 import { Car, PartState, Tag } from './car';
 import { CARS, type CarId } from './cars';
 import type { Temper } from './racers';
-import { BotLevel, Motor, PLAYER_MOTOR, RULES, WORLD } from './config';
+import { BOT_LEVELS, BotLevel, Motor, PLAYER_MOTOR, RULES, WORLD } from './config';
 
 export type Mode = 'pvp' | 'bot';
 export type Phase = 'countdown' | 'play' | 'slowmo' | 'fade' | 'matchover';
@@ -185,7 +185,8 @@ export class Match {
     const dirs = [inputs[0] ?? 0, inputs[1] ?? 0];
     if (this.bot) dirs[1] = this.bot.decide(this, 1, dt);
     this.inputs = canDrive ? dirs : [0, 0];
-    this.cars.forEach((c, i) => c.drive(this.inputs[i], this.boosts[i] ? boosted(this.motors[i], c) : this.motors[i], dt));
+    // Во время прыжка наверх бот едет на моторе, на котором пути наверх найдены (см. climbRoutes.ts).
+    this.cars.forEach((c, i) => c.drive(this.inputs[i], i === 1 && this.bot?.climbing ? BOT_LEVELS.medium.motor : this.boosts[i] ? boosted(this.motors[i], c) : this.motors[i], dt));
     // Во время отсчёта колёса на тормозе: машинки не скатываются со старта.
     if (this.phase === 'countdown') for (const c of this.cars) for (const w of c.wheels) w.setAngularVelocity(0);
 

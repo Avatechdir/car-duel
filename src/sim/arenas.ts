@@ -27,6 +27,7 @@ export interface Arena {
   safePoints: V[]; // высокие места, куда бот уходит от воды
   seesaws: Seesaw[];
   tag?: string; // пометка в меню выбора арены (новые на проверке)
+  variant?: number; // у арен, где стороны чередуются: 1 — зеркальная (пути бота наверх у неё свои)
   pits: { x0: number; x1: number; jumpable?: boolean; seesaw?: boolean }[]; // провалы в воду: бот к ним не едет, узкий перепрыгивает с разгона
 }
 
@@ -41,6 +42,31 @@ function plank(length: number, mid = 1.46, tip = 0.15, axisBelowTop = 0.2): V[] 
     { x: -h, y: top - tip }, { x: -h * 0.5, y: top - (tip + mid) / 2 - 0.15 }, { x: 0, y: top - mid },
     { x: h * 0.5, y: top - (tip + mid) / 2 - 0.15 }, { x: h, y: top - tip }, { x: h, y: top }, { x: -h, y: top },
   ];
+}
+
+// Опора под качелями: всё, что ниже нижнего края балки при любом её наклоне (с зазором gap), до пола floor.
+// Под балку не подлезть, значит и шлемом снизу о неё не удариться.
+function sweptBase(px: number, py: number, shape: V[], limit: number, floor: number, gap = 0.12): V[] {
+  const xs: number[] = [], h = Math.max(...shape.map((p) => Math.abs(p.x)));
+  for (let x = -h; x <= h + 1e-6; x += 0.25) xs.push(x);
+  const top = xs.map((x) => {
+    let y = Infinity;
+    for (let a = -limit; a <= limit + 1e-9; a += limit / 12) {
+      const pts = shape.map((p) => ({ x: p.x * Math.cos(a) - p.y * Math.sin(a), y: p.x * Math.sin(a) + p.y * Math.cos(a) }));
+      for (let i = 0; i < pts.length; i++) {
+        const u = pts[i], v = pts[(i + 1) % pts.length];
+        if ((u.x - x) * (v.x - x) > 0 || u.x === v.x) continue;
+        y = Math.min(y, u.y + ((x - u.x) / (v.x - u.x)) * (v.y - u.y));
+      }
+    }
+    return { x: px + x, y: py + y - gap };
+  });
+  // От оси к краям опора только понижается (у самых концов балку покрывают не все наклоны — без этого торчат шипы).
+  const mid = top.findIndex((p) => p.x >= px);
+  for (let i = mid + 1; i < top.length; i++) top[i].y = Math.min(top[i].y, top[i - 1].y);
+  for (let i = mid - 1; i >= 0; i--) top[i].y = Math.min(top[i].y, top[i + 1].y);
+  const keep = top.filter((p) => isFinite(p.y) && p.y > floor);
+  return [{ x: keep[0].x, y: floor }, ...keep, { x: keep[keep.length - 1].x, y: floor }].reverse();
 }
 
 const F = 60; // рамка с запасом, чтобы при любом соотношении сторон экрана стены доходили до края
@@ -252,11 +278,13 @@ function bridge(): Arena {
 function centerSeesaw(): Arena {
   // Большие качели в центре купола, машинки стартуют на их концах. Кто первым двинулся — наклоняет балку;
   // ограничитель 18°, опущенный конец почти касается дна.
-  const r = room(DOME);
+  // Ось поднята к середине высоты: под опущенным концом свободный проезд с запасом над шлемом,
+  // упавшие возвращаются на балку вылетом с изогнутой стены.
+  const r = room(DOME), py = -1.0;
   return finish({
     name: 'Большие качели', view: DOME_VIEW, walls: r.walls, props: [], chains: [r.interior],
-    floorY: -6.5, spawnX: 0, safe: [{ x: -11, y: -3 }, { x: 11, y: -3 }], seesaws: [{ x: 0, y: -4.1, shape: plank(13), limit: (18 * Math.PI) / 180 }],
-    spawns: [{ x: -4.6, y: -2.75 }, { x: 4.6, y: -2.75 }],
+    floorY: -6.5, spawnX: 0, safe: [{ x: -11, y: -3 }, { x: 11, y: -3 }], seesaws: [{ x: 0, y: py, shape: plank(13), limit: (18 * Math.PI) / 180 }],
+    spawns: [{ x: -4.6, y: py + 1.35 }, { x: 4.6, y: py + 1.35 }],
   });
 }
 
@@ -357,12 +385,14 @@ function highSeesaw(): Arena {
   // Идея арены 12 — качели как мост и оружие. Своё: ось высоко (3.3 м над дном), балка длинная, ход до 28°:
   // на старте оба стоят на ровной балке над дном, кто качнул первым — швыряет второго вниз или подкидывает к потолку.
   // Опущенный конец ложится почти на дно, по нему снова въезжают наверх.
-  const r = room(OVAL);
+  // Под балкой опора по форме её хода: под поднятый конец не подлезть и не удариться шлемом снизу.
+  const r = room(OVAL), saw = plank(13.5, 1.46, 0.15, 0.55), lim = (28 * Math.PI) / 180;
+  const base = sweptBase(0, -3.9, saw, lim, -6.9);
   return finish({
-    name: 'Перевал', tag: 'crash', view: OVAL_VIEW, walls: r.walls, props: [], chains: [r.interior],
+    name: 'Перевал', tag: 'crash', view: OVAL_VIEW, walls: r.walls, props: [base], chains: [r.interior, base],
     floorY: -6.8, spawnX: 0, safe: [{ x: 0, y: -2 }],
     // Ось на уровне центра масс балки: без машинок балка остаётся как наклонили, опущенный конец ждёт на дне.
-    seesaws: [{ x: 0, y: -3.9, shape: plank(13.5, 1.46, 0.15, 0.55), limit: (28 * Math.PI) / 180 }],
+    seesaws: [{ x: 0, y: -3.9, shape: saw, limit: lim }],
     spawns: [{ x: -4.4, y: -2.2 }, { x: 4.4, y: -2.2 }],
   });
 }
@@ -379,7 +409,7 @@ function tiers(turn: number): Arena {
     { x: 4.4, y: -2.6 }, { x: 9.2, y: -2.6 }, { x: 9.2, y: -1.3 }, { x: 5.4, y: -1.3 }, { x: 4.6, y: -0.75 }, { x: 4.1, y: -0.7 }, { x: 4.1, y: -1.7 },
   ].reverse());
   return finish({
-    name: 'Ярусы', tag: 'crash', view: OVAL_VIEW, walls: r.walls, props: [high, low], chains: [r.interior, high, low],
+    name: 'Ярусы', tag: 'crash', variant: s > 0 ? 0 : 1, view: OVAL_VIEW, walls: r.walls, props: [high, low], chains: [r.interior, high, low],
     floorY: -6.8, spawnX: 0, safe: [{ x: -6.8 * s, y: 2.7 }], seesaws: [],
     spawns: s > 0 ? [{ x: -6.8, y: 3.75 }, { x: 7.2, y: -0.15 }] : [{ x: -7.2, y: -0.15 }, { x: 6.8, y: 3.75 }],
   });

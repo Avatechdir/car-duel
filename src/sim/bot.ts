@@ -3,6 +3,7 @@
 import { BOT, BOT_LEVELS, BotLevel, BotParams, DEG } from './config';
 import type { Match } from './match';
 import type { Temper } from './racers';
+import { CLIMB, ClimbRoute } from './climbRoutes';
 
 type State = 'attack' | 'retreat' | 'unstick' | 'safe' | 'windup';
 
@@ -19,6 +20,13 @@ export class Bot {
 
   private temperTimer = 0; // таймер приёмов характера (разгон у Акробата, ложная атака у Лисы)
 
+  // Подъём на второй уровень по найденному пути: подъехать к точке разгона, встать, газ до высоты, в воздухе выровняться.
+  // climbSkill 0..1 — точность: чем меньше, тем больше разброс точки разгона и момента, когда бот отпускает газ.
+  readonly climbSkill: number;
+  private climb: { r: ClimbRoute; xs: number; v: number; phase: 'approach' | 'settle' | 'go' | 'air'; t: number } | null = null;
+  private climbCool = 0;
+  get climbing() { return this.climb?.phase === 'go' || this.climb?.phase === 'air'; }
+
   // power — множитель мотора гонщика лестницы (подстройка силы по ступеням) [подобрано симуляцией].
   constructor(readonly level: BotLevel = 'medium', readonly temper: Temper = 'normal', power = 1) {
     const p = { ...BOT_LEVELS[level] };
@@ -29,6 +37,8 @@ export class Bot {
     if (temper === 'ram') Object.assign(p, { retreatChance: 0, nearTiltTolDeg: 60, farTiltTolDeg: Math.max(p.farTiltTolDeg, 35) });
     if (temper === 'king') Object.assign(p, { climbFrom: 0, climbChance: 1 });
     this.p = p;
+    // Ловкость подъёма [на глаз]: новички и Трус промахиваются чаще, Акробат и Царь Горы — без промаха.
+    this.climbSkill = temper === 'acrobat' || temper === 'king' ? 1 : temper === 'coward' || temper === 'sleepy' ? 0.3 : { easy: 0.45, medium: 0.75, hard: 0.9 }[level];
   }
 
   reset() {
@@ -40,10 +50,15 @@ export class Bot {
     this.stuckTime = 0;
     this.coinFlipped = false;
     this.temperTimer = 2 + Math.random() * 2;
+    this.climb = null;
+    this.climbCool = 0;
   }
 
   // Время реакции: решение меняется не чаще раза в p.reaction секунд.
   decide(m: Match, me: number, dt: number): number {
+    this.climbCool -= dt;
+    // Начатый подъём ведётся каждый шаг, без задержки реакции: это заученное движение.
+    if (this.climb) return (this.last = this.climbStep(m, me, dt));
     this.sinceDecision += dt;
     if (this.sinceDecision < this.p.reaction) return this.last;
     this.sinceDecision = 0;
@@ -81,8 +96,21 @@ export class Bot {
 
     // 3. Высота: перед водой (Сложный — заранее) уходим на ближайшее безопасное место, если оно выше нас, и стоим там.
     const climbNow = m.waterRising || m.roundTime > this.p.climbFrom;
+    // На аренах со вторым уровнем — по пути наверх: когда соперник наверху, к воде или если наверху наше место (Царь).
+    const info = CLIMB[m.arena.name + (m.arena.variant ? '#' + m.arena.variant : '')];
+    if (info) {
+      const t = info.target, on = (p: { x: number; y: number }) => p.x > t.x0 && p.x < t.x1 && p.y > t.y - 0.4;
+      const routes = info.routes[car.spec.id];
+      if (!on(pos) && routes?.length && this.climbCool <= 0 && (on(oppPos) || (this.climbs && climbNow) || this.temper === 'king')) {
+        const r = routes.reduce((a, b) => (Math.abs(a.xs - pos.x) < Math.abs(b.xs - pos.x) ? a : b));
+        const miss = 1 - this.climbSkill, j = () => (Math.random() * 2 - 1) * miss;
+        this.climb = { r, xs: r.xs + j() * 1.2, v: r.v + j() * (r.mode === 'Y' ? 0.8 : 0.25), phase: 'approach', t: 0 };
+        return this.climbStep(m, me, dt);
+      }
+    }
+
     const target = m.arena.safePoints.reduce((a, b) => (Math.abs(a.x - pos.x) < Math.abs(b.x - pos.x) ? a : b));
-    if (this.climbs && climbNow && this.state !== 'unstick' && (target.y > pos.y - 1 || m.waterRising)) {
+    if (!info && this.climbs && climbNow && this.state !== 'unstick' && (target.y > pos.y - 1 || m.waterRising)) {
       const dx = target.x - pos.x;
       if (Math.abs(dx) > 1.5 && Math.abs(oppPos.x - pos.x) > 4) return Math.sign(dx);
     }
@@ -144,6 +172,8 @@ export class Bot {
       if (p.jumpable) return Math.sign(vx) === d && Math.abs(vx) > BOT.jumpSpeed;
       return false;
     };
+    // Низкая балка качелей впереди и мы под ней — туда не едем: шлем ударится снизу. Стоим, пока балка не поднимется.
+    if (lowBeamAhead(m, pos.x, pos.y, dir)) return dir === toOpp && this.state === 'attack' ? 0 : -dir;
     const ahead = pitAhead(pos.x + dir * BOT.pitLookahead);
     if (ahead?.jumpable && !passable(ahead, dir) && this.state === 'attack' && dist > 3) {
       this.state = 'unstick'; // отъехать для разгона
@@ -156,4 +186,62 @@ export class Bot {
     if (ahead) return 0;
     return dir;
   }
+
+  private climbStep(m: Match, me: number, dt: number): number {
+    const c = this.climb!, car = m.cars[me], pos = car.body.getPosition(), tilt = car.tilt() / DEG;
+    const level = Math.abs(tilt) > 16 ? (tilt > 0 ? -1 : 1) : 0;
+    c.t += dt;
+    const done = (cool: number) => { this.climb = null; this.climbCool = cool; return 0; };
+    if (c.phase === 'approach') {
+      if (c.t > 7) return done(1);
+      const dx = c.xs - pos.x, vx = car.body.getLinearVelocity().x;
+      if (Math.abs(dx) > 0.4 || Math.abs(vx) > 0.8) {
+        if (Math.abs(tilt) > 40) return level;
+        // Подъезжаем без разгона: ближе к точке — тормозим встречным газом, чтобы не проскочить.
+        if (Math.abs(vx) > 0.8 && (Math.abs(dx) <= 0.4 || (Math.sign(vx) === Math.sign(dx) && Math.abs(vx) > 1 + Math.abs(dx) * 1.2))) return -Math.sign(vx);
+        return Math.abs(dx) > 0.4 ? Math.sign(dx) : 0;
+      }
+      c.phase = 'settle'; c.t = 0;
+    }
+    if (c.phase === 'settle') {
+      // Как в поиске путей: полсекунды без газа на месте (на склоне машинку немного скатит — путь это учитывает).
+      if (c.t < 0.5) return Math.abs(tilt) > 15 ? level : 0;
+      c.phase = 'go'; c.t = 0;
+    }
+    if (c.phase === 'go') {
+      if (c.t < 4.5 && (c.r.mode === 'T' ? c.t < c.v : pos.y < c.v)) return c.r.d;
+      c.phase = 'air'; c.t = 0;
+    }
+    // В воздухе — выравнивание или ничего; приземлились — подъём закончен (не вышло — новая попытка после паузы).
+    if (c.t > 5 || (car.grounded && Math.abs(tilt) < 30 && c.t > 0.5)) return done(0.8);
+    return car.grounded ? (Math.abs(tilt) > 40 ? level : 0) : c.r.level ? level : 0;
+  }
 }
+
+// Нижний край балки качелей над точкой x (мировые координаты), или null, если балки над x нет.
+function beamBottom(m: Match, x: number): number | null {
+  let best: number | null = null;
+  for (const sw of m.seesaws) {
+    const b = sw.body, shape = b.getFixtureList()?.getShape() as unknown as { m_vertices?: { x: number; y: number }[] };
+    const vs = shape?.m_vertices?.map((v) => b.getWorldPoint(v as never));
+    if (!vs) continue;
+    for (let i = 0; i < vs.length; i++) {
+      const u = vs[i], v = vs[(i + 1) % vs.length];
+      if ((u.x - x) * (v.x - x) > 0 || u.x === v.x) continue;
+      const y = u.y + ((x - u.x) / (v.x - u.x)) * (v.y - u.y);
+      if (best === null || y < best) best = y;
+    }
+  }
+  return best;
+}
+
+// Впереди на 1–3 м балка ниже роста машинки со шлемом, а мы под ней (не на ней) [на глаз: 0.7–2.7 м над колёсами].
+function lowBeamAhead(m: Match, x: number, y: number, dir: number): boolean {
+  const ground = y - 1.15;
+  for (const d of [1, 2, 3]) {
+    const yb = beamBottom(m, x + dir * d);
+    if (yb !== null && yb - ground > 0.7 && yb - ground < 2.7) return true; // ниже 0.7 — край-пандус, на него заезжают
+  }
+  return false;
+}
+

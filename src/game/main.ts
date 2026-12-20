@@ -7,6 +7,8 @@ import { preloadCars, previewKey } from './carSprites';
 import { engineLabel, sound, soundLabel } from './audio';
 import { account, coinsText } from './account';
 import { closeAccount, openAccount } from './account-ui';
+import { openShop } from './shop-ui';
+import { CAR_PRICE, COLORS, PAINTS, TEAM_LOOK, type Livery } from './shopCatalog';
 
 // Событие Chrome «можно установить»: сохраняем и показываем свою кнопку в меню.
 interface InstallPrompt extends Event { prompt(): Promise<void> }
@@ -57,6 +59,13 @@ class MenuScene extends Phaser.Scene {
       const chip = this.add.text(W - 12, 12, who, { fontFamily: 'system-ui', fontSize: font(20), color: '#fff', backgroundColor: '#3a4256', padding: { x: 12, y: 8 } })
         .setOrigin(1, 0).setInteractive({ useHandCursor: true });
       chip.on('pointerup', () => { sound.unlock(); sound.click(); openAccount(); });
+      const shop = this.add.text(12, 12, 'Магазин', { fontFamily: 'system-ui', fontSize: font(20), color: '#fff', backgroundColor: '#8a6a1f', padding: { x: 12, y: 8 } })
+        .setInteractive({ useHandCursor: true });
+      shop.on('pointerup', () => { sound.unlock(); sound.click(); openShop(); });
+      // Машинка игрока — та, что выбрана в аккаунте; машинка второго игрока — из купленных.
+      const own = (id: CarId) => account.state.owned.includes(id);
+      chosenCars[0] = account.state.car as CarId;
+      if (!own(chosenCars[1])) chosenCars[1] = 'zhuk';
       if (!pending || H > 520) this.add.text(W / 2, H * 0.14, 'Car Duel', { fontFamily: 'system-ui', fontSize: font(56), fontStyle: 'bold', color: '#fff' }).setOrigin(0.5);
       const bw = Math.min(420, W - 40), bh = Math.round(64 * k), gap = Math.round(14 * k);
       const button = (y: number, label: string, color: number, go: () => void) => {
@@ -82,16 +91,31 @@ class MenuScene extends Phaser.Scene {
             const card = this.add.rectangle(cx, cy, cw, chh, on ? 0x3e8ef7 : 0x2a3242).setStrokeStyle(on ? 3 : 1, on ? 0xffffff : 0x3a4256).setInteractive({ useHandCursor: true });
             const im = this.add.image(cx, cy - 6 * k, previewKey(id, r));
             im.setScale(Math.min((cw - 10) / im.width, (chh - 26 * k) / im.height));
-            this.add.text(cx, cy + chh / 2 - 12 * k, CARS[id].name, { fontFamily: 'system-ui', fontSize: font(14), color: '#fff' }).setOrigin(0.5);
-            card.on('pointerup', () => { sound.unlock(); sound.click(); chosenCars[r] = id; draw(); });
+            // Не купленная: бледная, с ценой; нажатие открывает её в магазине.
+            if (!own(id)) im.setAlpha(0.35);
+            this.add.text(cx, cy + chh / 2 - 12 * k, own(id) ? CARS[id].name : `${CARS[id].name} · ${CAR_PRICE[id]}`,
+              { fontFamily: 'system-ui', fontSize: font(14), color: own(id) ? '#fff' : '#ffd45a' }).setOrigin(0.5);
+            card.on('pointerup', () => {
+              sound.unlock();
+              sound.click();
+              if (!own(id)) return openShop('car', id);
+              chosenCars[r] = id;
+              if (r === 0) void account.equip(id, account.state.color, account.state.paint);
+              draw();
+            });
           });
         }
-        const by = rowY(rows - 1) + chh / 2 + 24 * k + bh / 2;
+        // Купленный облик на карточках не виден — называем его под рядом игрока.
+        const look = `${rows === 2 ? 'У красного цвет' : 'Цвет'}: ${COLORS.find((c) => c.id === account.state.color)?.name.toLowerCase() ?? 'команды'} · раскраска: ${PAINTS.find((p) => p.id === account.state.paint)?.name.toLowerCase() ?? 'родная'} · меняется в магазине`;
+        this.add.text(W / 2, rowY(rows - 1) + chh / 2 + 10 * k, look, { fontFamily: 'system-ui', fontSize: font(14), color: '#9aa4b2' }).setOrigin(0.5, 0);
+        const by = rowY(rows - 1) + chh / 2 + 38 * k + bh / 2;
         button(by, 'Старт', 0x2f9e6b, () => {
           const p = pending!;
           pending = null;
           const bot = CAR_IDS[Math.floor(Math.random() * CAR_IDS.length)];
-          this.scene.start('game', { mode: p.mode, level: p.level, arena: chosenArena, cars: p.mode === 'pvp' ? [...chosenCars] : [chosenCars[0], bot] });
+          this.scene.start('game', { mode: p.mode, level: p.level, arena: chosenArena, cars: p.mode === 'pvp' ? [...chosenCars] : [chosenCars[0], bot],
+            // Купленный цвет и раскраска — у машинки владельца (красной); у второго игрока и бота — цвет команды.
+            looks: [{ color: account.state.color, paint: account.state.paint as Livery | null }, TEAM_LOOK] });
         });
         button(by + bh + gap, 'Назад', 0x3a4256, () => { pending = null; draw(); });
         return;

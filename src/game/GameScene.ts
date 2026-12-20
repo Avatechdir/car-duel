@@ -5,7 +5,8 @@ import { Match, Mode } from '../sim/match';
 import { BotLevel, RULES } from '../sim/config';
 import { drawArena, drawBackground, drawSeesaw, drawDrum, drawWater, TEAM } from './art';
 import { Effects } from './effects';
-import { CarSprite } from './carSprites';
+import { CarSprite, loadBodyColor } from './carSprites';
+import { TEAM_LOOK, type Look } from './shopCatalog';
 import type { CarId } from '../sim/cars';
 import { engineLabel, sound, soundLabel } from './audio';
 import { account, coinsText, matchReward } from './account';
@@ -54,11 +55,19 @@ export class GameScene extends Phaser.Scene {
 
   private carIds: [CarId, CarId] = ['zhuk', 'zhuk'];
 
-  init(data: { mode: Mode; level?: BotLevel; arena?: string | null; cars?: [CarId, CarId] }) {
+  private looks: [Look, Look] = [TEAM_LOOK, TEAM_LOOK];
+
+  init(data: { mode: Mode; level?: BotLevel; arena?: string | null; cars?: [CarId, CarId]; looks?: [Look, Look] }) {
     this.mode = data.mode;
     this.carIds = data.cars ?? ['zhuk', 'zhuk'];
+    this.looks = data.looks ?? [TEAM_LOOK, TEAM_LOOK];
     this.level = data.level ?? 'medium';
     this.onlyArena = data.arena ?? null;
+  }
+
+  // Кузов в купленном цвете грузится перед матчем.
+  preload() {
+    this.carIds.forEach((id, i) => loadBodyColor(this, id, i, this.looks[i].color));
   }
 
   create() {
@@ -80,7 +89,7 @@ export class GameScene extends Phaser.Scene {
     if (import.meta.env.DEV) (window as unknown as { match: Match }).match = this.match; // для отладки из консоли
     this.g = this.add.graphics();
     this.gTop = this.add.graphics().setDepth(8);
-    this.carSprites = this.match.carIds.map((id, i) => new CarSprite(this, id, i, i === 0 ? 1 : -1, 5));
+    this.carSprites = this.match.carIds.map((id, i) => new CarSprite(this, id, i, i === 0 ? 1 : -1, 5, this.looks[i]));
     this.ui = this.add.graphics().setDepth(10);
     const font = { fontFamily: 'system-ui, sans-serif', color: '#ffffff' };
     this.scoreText = this.add.text(0, 0, '', { ...font, fontSize: '34px', fontStyle: 'bold', stroke: '#000', strokeThickness: 5 }).setOrigin(0.5, 0).setDepth(20);
@@ -214,7 +223,7 @@ export class GameScene extends Phaser.Scene {
   update(_t: number, deltaMs: number) {
     const m = this.match;
     if (m.phase === 'matchover' && (this.keys.SPACE.isDown || this.keys.ENTER.isDown) && m.phaseTime > 0.8) {
-      this.scene.restart({ mode: this.mode, level: this.level, arena: this.onlyArena, cars: this.carIds });
+      this.scene.restart({ mode: this.mode, level: this.level, arena: this.onlyArena, cars: this.carIds, looks: this.looks });
       return;
     }
     const dt = Math.min(deltaMs / 1000, 0.1);
@@ -311,7 +320,7 @@ export class GameScene extends Phaser.Scene {
     this.centerText.setPosition(W / 2, m.phase === 'matchover' || this.paused ? H * 0.36 : H / 2).setText(msg).setFontSize(portrait ? 30 : big);
 
     // Кнопки интерфейса: пауза в углу, на паузе и после партии «Ещё раз» / «Продолжить» и «Меню».
-    const restart = () => this.scene.restart({ mode: this.mode, level: this.level, arena: this.onlyArena, cars: this.carIds });
+    const restart = () => this.scene.restart({ mode: this.mode, level: this.level, arena: this.onlyArena, cars: this.carIds, looks: this.looks });
     const menu = () => this.scene.start('menu');
     const bw = Math.min(240, W * 0.4), bh = Math.max(48, Math.min(64, H * 0.12));
     this.uiButtons = [];

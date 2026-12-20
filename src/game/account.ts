@@ -4,6 +4,7 @@
 import { createClient, type AuthError } from '@supabase/supabase-js';
 import type { BotLevel } from '../sim/config';
 import type { Mode } from '../sim/match';
+import { priceOf } from './shopCatalog';
 
 const supabase = createClient('https://eonqtafobcaoplrvhrcv.supabase.co', 'sb_publishable_kJmDpE_jUHZAxnn5ppPZoA_bbMRq6-R');
 
@@ -149,6 +150,44 @@ class Account {
   async signOut() {
     await supabase.auth.signOut({ scope: 'local' });
     await this.refresh();
+  }
+
+  // Покупка. Гость платит из монет на устройстве, аккаунт — через сервер (он сам проверяет цену).
+  async buy(item: string): Promise<string | null> {
+    const price = priceOf(item);
+    if (this.state.owned.includes(item)) return null;
+    if (this.state.coins < price) return 'Не хватает монет';
+    if (this.state.username === null) {
+      const g = loadGuest();
+      g.coins -= price;
+      g.owned = [...g.owned, item];
+      saveGuest(g);
+      this.state = { ...this.state, coins: g.coins, owned: g.owned };
+      this.emit();
+      return null;
+    }
+    const { error } = await supabase.rpc('buy_item', { p_item: item });
+    if (error) return /fetch/i.test(error.message) ? 'Нет связи с сервером' : 'Покупка не прошла, попробуйте ещё раз';
+    await this.refresh();
+    return null;
+  }
+
+  // Выбор машинки, цвета и раскраски из купленного (null — цвет команды / родная раскраска).
+  async equip(car: string, color: string | null, paint: string | null): Promise<string | null> {
+    const prev = this.state;
+    this.state = { ...prev, car, color, paint };
+    this.emit();
+    if (prev.username === null) {
+      saveGuest({ ...loadGuest(), car, color, paint });
+      return null;
+    }
+    const { error } = await supabase.rpc('equip', { p_car: car, p_color: color, p_paint: paint });
+    if (error) {
+      this.state = prev;
+      this.emit();
+      return 'Не сохранилось: нет связи с сервером';
+    }
+    return null;
   }
 
   // Итог матча: монеты гостю или запрос на сервер. Возвращает начисленное, null — нет связи.

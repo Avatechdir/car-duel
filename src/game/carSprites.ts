@@ -6,6 +6,7 @@ import type { PartState } from '../sim/car';
 import { CAR_IDS, CARS, type CarId } from '../sim/cars';
 import parts from './car-parts.json';
 import type { V } from '../sim/arenas';
+import { PAINTS, recolorBody, type Look } from './shopCatalog';
 
 const SCALE = 2; // растеризуем SVG вдвое крупнее (256 px на единицу), чтобы было чётко на ретине
 const PX = 128 * SCALE;
@@ -25,11 +26,28 @@ const key = (id: CarId, part: string) => `car-${id}-${part}`;
 
 export function preloadCars(scene: Phaser.Scene) {
   for (const id of CAR_IDS) {
+    // Раскраски — все четыре: их можно купить и надеть на любую машинку.
     const files = ['body-p1', 'body-p2', 'head-p1', 'head-p2', 'wheel-p1', 'wheel-p2', 'arm', 'preview-p1', 'preview-p2',
-      `livery-${CARS[id].livery}-p1`, `livery-${CARS[id].livery}-p2`];
+      ...PAINTS.flatMap((p) => [`livery-${p.id}-p1`, `livery-${p.id}-p2`])];
     if (P[id].shock) files.push('shock');
     for (const f of files) scene.load.svg(key(id, f), `./cars/${id}/${f}.svg`, { scale: SCALE });
+    // Исходный текст кузова — для перекраски в купленный цвет (bodyTexture).
+    for (const pl of ['p1', 'p2']) scene.load.text(key(id, `body-${pl}-src`), `./cars/${id}/body-${pl}.svg`);
   }
+}
+
+// Кузов в купленном цвете: SVG перекрашивается и грузится как отдельная картинка (один раз на машинку и цвет).
+// Вызывать в preload() сцены, где машинка будет нарисована.
+function bodyKey(id: CarId, player: number, color: string | null) {
+  return key(id, color ? `body-${color}-p${player + 1}` : `body-p${player + 1}`);
+}
+export function loadBodyColor(scene: Phaser.Scene, id: CarId, player: number, color: string | null) {
+  const k = bodyKey(id, player, color);
+  if (!color || scene.textures.exists(k)) return;
+  const src = scene.cache.text.get(key(id, `body-p${player + 1}-src`)) as string | undefined;
+  if (!src) return;
+  const url = URL.createObjectURL(new Blob([recolorBody(src, player, color)], { type: 'image/svg+xml' }));
+  scene.load.svg(k, url, { scale: SCALE });
 }
 
 export function previewKey(id: CarId, player: number) {
@@ -47,7 +65,7 @@ export class CarSprite {
   private head: Phaser.GameObjects.Image;
   private p: CarParts;
 
-  constructor(scene: Phaser.Scene, readonly id: CarId, readonly player: number, readonly facing: number, depth: number) {
+  constructor(scene: Phaser.Scene, readonly id: CarId, readonly player: number, readonly facing: number, depth: number, look: Look = { color: null, paint: null }) {
     this.p = P[id];
     const pl = `p${player + 1}`;
     const img = (k: string, info: PartInfo, d: number) => {
@@ -59,8 +77,10 @@ export class CarSprite {
     // Порядок слоёв как в parts.json: кузов, раскраска, колёса, рычаги, амортизаторы, шлем.
     this.arms = [0, 1].map(() => img('arm', this.p.arm, 0.4));
     this.shocks = this.p.shock ? [0, 1].map(() => img('shock', this.p.shock!, 0.45)) : [];
-    this.body = img(`body-${pl}`, this.p.body, 0.1);
-    this.livery = img(`livery-${CARS[id].livery}-${pl}`, this.p.body, 0.2);
+    // Купленный цвет — если его картинка успела загрузиться, иначе цвет команды.
+    const colored = `body-${look.color}-${pl}`;
+    this.body = img(look.color && scene.textures.exists(key(id, colored)) ? colored : `body-${pl}`, this.p.body, 0.1);
+    this.livery = img(`livery-${look.paint ?? CARS[id].livery}-${pl}`, this.p.body, 0.2);
     this.wheels = [0, 1].map(() => img(`wheel-${pl}`, this.p.wheel, 0.3));
     this.head = img(`head-${pl}`, this.p.head, 0.5);
   }

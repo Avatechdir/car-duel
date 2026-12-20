@@ -28,7 +28,8 @@ export function closeAccount() {
   root = null;
 }
 
-export function openAccount() {
+// Затемнение с окном поверх игры; им же пользуется магазин (shop-ui.ts). Открыто одно окно за раз.
+export function openOverlay(): HTMLDivElement {
   if (!document.getElementById('acc-css')) {
     const st = document.createElement('style');
     st.id = 'acc-css';
@@ -43,6 +44,11 @@ export function openAccount() {
   // Клавиши в полях не должны уходить в игру.
   root.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') closeAccount(); });
   document.body.append(root);
+  return root;
+}
+
+export function openAccount() {
+  openOverlay();
   render('in');
 }
 

@@ -1,7 +1,10 @@
--- Поправки к 20261220_accounts.sql: без бонуса за проигрыш, стартовые 300 монет.
+-- Поправки к 20261220_accounts.sql: без бонуса за проигрыш, стартовые 300 монет, раскраски по именам спрайтов.
 -- Нужен, только если первый скрипт уже был запущен до этих поправок. Повторный запуск безопасен.
 
 alter table public.progress alter column coins set default 300;
+
+delete from public.items where id in ('checker', 'lightning', 'shark');
+insert into public.items (id, kind, price) values ('check', 'paint', 200), ('bolt', 'paint', 300) on conflict (id) do nothing;
 
 -- Награда за матч. Правила те же, что у гостя в игре (src/game/account.ts, matchReward):
 -- против бота: раунд +10, победа в матче +50, за проигранный матч бонуса нет; Лёгкий ×0,5, Средний ×1, Сложный ×1,5;

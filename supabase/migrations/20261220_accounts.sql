@@ -18,7 +18,7 @@ insert into public.items (id, kind, price) values
   ('zhuk', 'car', 0), ('utyug', 'car', 300), ('blokha', 'car', 300), ('taksa', 'car', 500), ('bizon', 'car', 800),
   ('green', 'color', 100), ('yellow', 'color', 100), ('orange', 'color', 100), ('purple', 'color', 100),
   ('pink', 'color', 100), ('teal', 'color', 100), ('black', 'color', 100), ('white', 'color', 100),
-  ('stripes', 'paint', 150), ('checker', 'paint', 200), ('lightning', 'paint', 300), ('shark', 'paint', 350), ('fire', 'paint', 400);
+  ('stripes', 'paint', 150), ('check', 'paint', 200), ('bolt', 'paint', 300), ('fire', 'paint', 400);
 
 -- Профиль: имя игрока. Имя уникально без учёта регистра.
 create table public.profiles (

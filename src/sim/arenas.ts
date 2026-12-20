@@ -26,6 +26,7 @@ export interface Arena {
   spawns: [V, V]; // красный слева, синий справа
   safePoints: V[]; // высокие места, куда бот уходит от воды
   seesaws: Seesaw[];
+  tag?: string; // пометка в меню выбора арены (новые на проверке)
   pits: { x0: number; x1: number; jumpable?: boolean; seesaw?: boolean }[]; // провалы в воду: бот к ним не едет, узкий перепрыгивает с разгона
 }
 
@@ -328,7 +329,76 @@ function raft(): Arena {
   });
 }
 
+
+// ---------- Партия 1: свои арены по идеям Crash IT 1, 12, 5 v1/v2, 6 (по «Принципам интереса») ----------
+
+// Овальная капсула: плоское дно по центру, концы почти круглые, потолок слегка выпуклый.
+const OVAL: V[] = [
+  { x: 0, y: -6.8 }, { x: 4.5, y: -6.8 }, { x: 8.2, y: -6.3 }, { x: 11.4, y: -4.6 }, { x: 13.5, y: -1.9 }, { x: 14.2, y: 1 },
+  { x: 13.6, y: 4.2 }, { x: 11.6, y: 7.0 }, { x: 8.2, y: 8.9 }, { x: 4, y: 9.7 }, { x: 0, y: 9.9 },
+];
+const OVAL_VIEW = { x0: -15.5, y0: -8.8, x1: 15.5, y1: 11.3 };
+
+function plateau(): Arena {
+  // Идея арены 1 — «царь горы»: оба стартуют на высоком плато посередине. Своё: края плато скошены — с них
+  // соскальзывают, а вернуться наверх можно вылетом с изогнутой стены; на плато небольшая выемка, машинки сводит к центру.
+  const r = room(OVAL);
+  const plat: V[] = [
+    { x: -6.2, y: 0.2 }, { x: -7.4, y: 1.75 }, { x: -5, y: 1.82 }, { x: -2.5, y: 1.76 }, { x: 0, y: 1.7 }, { x: 2.5, y: 1.76 },
+    { x: 5, y: 1.82 }, { x: 7.4, y: 1.75 }, { x: 6.2, y: 0.2 }, { x: 3, y: -0.3 }, { x: -3, y: -0.3 },
+  ].reverse();
+  return finish({
+    name: 'Плато', tag: 'crash', view: OVAL_VIEW, walls: r.walls, props: [plat], chains: [r.interior, plat],
+    floorY: -6.8, spawnX: 4.8, spawnFrom: 5, safe: [{ x: 0, y: 2.6 }], seesaws: [],
+  });
+}
+
+function highSeesaw(): Arena {
+  // Идея арены 12 — качели как мост и оружие. Своё: ось высоко (3.3 м над дном), балка длинная, ход до 28°:
+  // на старте оба стоят на ровной балке над дном, кто качнул первым — швыряет второго вниз или подкидывает к потолку.
+  // Опущенный конец ложится почти на дно, по нему снова въезжают наверх.
+  const r = room(OVAL);
+  return finish({
+    name: 'Перевал', tag: 'crash', view: OVAL_VIEW, walls: r.walls, props: [], chains: [r.interior],
+    floorY: -6.8, spawnX: 0, safe: [{ x: 0, y: -2 }],
+    // Ось на уровне центра масс балки: без машинок балка остаётся как наклонили, опущенный конец ждёт на дне.
+    seesaws: [{ x: 0, y: -3.9, shape: plank(13.5, 1.46, 0.15, 0.55), limit: (28 * Math.PI) / 180 }],
+    spawns: [{ x: -4.4, y: -2.2 }, { x: 4.4, y: -2.2 }],
+  });
+}
+
+function tiers(turn: number): Arena {
+  // Идея арен 5 v1/v2 — неравный старт: одна полка высоко, другая ниже, полки по диагонали. Стороны по очереди
+  // (это и есть пара v1/v2). Своё: на внутреннем краю нижней полки трамплин-кромка — быстрый и рискованный прыжок
+  // к верхней; надёжный путь — вылет с изогнутой стены под верхней полкой.
+  const s = turn % 2 === 0 ? 1 : -1; // верхняя полка слева при s=1
+  const r = room(OVAL);
+  const fx = (pts: V[]) => (s > 0 ? pts : pts.map(flip).reverse());
+  const high = fx(roundedBox(-6.8, 1.9, 5.0, 1.3, 0.45));
+  const low = fx([
+    { x: 4.4, y: -2.6 }, { x: 9.2, y: -2.6 }, { x: 9.2, y: -1.3 }, { x: 5.4, y: -1.3 }, { x: 4.6, y: -0.75 }, { x: 4.1, y: -0.7 }, { x: 4.1, y: -1.7 },
+  ].reverse());
+  return finish({
+    name: 'Ярусы', tag: 'crash', view: OVAL_VIEW, walls: r.walls, props: [high, low], chains: [r.interior, high, low],
+    floorY: -6.8, spawnX: 0, safe: [{ x: -6.8 * s, y: 2.7 }], seesaws: [],
+    spawns: s > 0 ? [{ x: -6.8, y: 3.75 }, { x: 7.2, y: -0.15 }] : [{ x: -7.2, y: -0.15 }, { x: 6.8, y: 3.75 }],
+  });
+}
+
+function capsule(): Arena {
+  // Идея арены 6 — чистая дуэль на изгибах, без элементов: разгон по стене, проезд по потолку, удар сверху.
+  // Своё: потолок чуть ниже и круглее — по нему проще проехать целиком и упасть на соперника сверху.
+  const r = room([
+    { x: 0, y: -6.9 }, { x: 3, y: -6.95 }, { x: 6.5, y: -6.5 }, { x: 10, y: -4.9 }, { x: 12.8, y: -2.6 }, { x: 14, y: 0.6 },
+    { x: 13.4, y: 3.8 }, { x: 11.2, y: 6.4 }, { x: 7.6, y: 8.0 }, { x: 3.6, y: 8.6 }, { x: 0, y: 8.7 },
+  ]);
+  return finish({
+    name: 'Капсула', tag: 'crash', view: { x0: -15.5, y0: -8.8, x1: 15.5, y1: 10.2 }, walls: r.walls, props: [], chains: [r.interior],
+    floorY: -6.95, spawnX: 5, spawnFrom: 0, safe: [{ x: 0, y: -6 }], seesaws: [],
+  });
+}
+
 // turn — сколько раз эта арена уже выпадала в партии (для арен, где стороны чередуются).
 export function buildArenas(turn = 0): Arena[] {
-  return [bridge(), centerSeesaw(), drum(), waves(), step(turn), raft(), twoShelves(turn), bowlIsland(), twoIslands()];
+  return [bridge(), centerSeesaw(), drum(), waves(), step(turn), raft(), twoShelves(turn), bowlIsland(), twoIslands(), plateau(), highSeesaw(), tiers(turn), capsule()];
 }

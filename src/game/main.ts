@@ -1,6 +1,7 @@
 import * as Phaser from 'phaser';
 import { GameScene } from './GameScene';
 import type { BotLevel } from '../sim/config';
+import { buildArenas } from '../sim/arenas';
 import { engineLabel, sound, soundLabel } from './audio';
 
 // Событие Chrome «можно установить»: сохраняем и показываем свою кнопку в меню.
@@ -17,8 +18,12 @@ window.addEventListener('appinstalled', () => {
   redrawMenu?.();
 });
 
+// Арена для проверки: выбирается в меню, null — все по очереди.
+let chosenArena: string | null = null;
+
 class MenuScene extends Phaser.Scene {
   private pickLevel = false;
+  private pickArena = false;
 
   constructor() {
     super('menu');
@@ -26,6 +31,7 @@ class MenuScene extends Phaser.Scene {
 
   create() {
     this.pickLevel = false;
+    this.pickArena = false;
     sound.setMusic('menu');
     const draw = () => {
       this.children.removeAll(true);
@@ -45,14 +51,30 @@ class MenuScene extends Phaser.Scene {
         });
       };
       let y = H * 0.32;
+      if (this.pickArena) {
+        // Сетка арен: «Все» и каждая по имени. Новые (по идеям Crash IT) помечены звёздочкой.
+        const arenas = buildArenas();
+        const items: [string, string | null][] = [['Все арены', null], ...arenas.map((a): [string, string | null] => [(a.tag ? '★ ' : '') + a.name, a.name])];
+        const cols = W > 700 ? 3 : 2, cw = Math.min(260, (W - 40) / cols - 10), ch = Math.round(46 * k);
+        const top = H * 0.22;
+        items.forEach(([label, name], i) => {
+          const cx = W / 2 + (i % cols - (cols - 1) / 2) * (cw + 10), cy = top + Math.floor(i / cols) * (ch + 8);
+          const on = name === chosenArena;
+          const r = this.add.rectangle(cx, cy, cw, ch, on ? 0x3e8ef7 : 0x3a4256).setInteractive({ useHandCursor: true });
+          this.add.text(cx, cy, label, { fontFamily: 'system-ui', fontSize: font(18), color: '#fff' }).setOrigin(0.5);
+          r.on('pointerup', () => { sound.unlock(); sound.click(); chosenArena = name; this.pickArena = false; draw(); });
+        });
+        return;
+      }
       if (!this.pickLevel) {
-        button(y, 'Вдвоём на одном экране', 0xe5484d, () => this.scene.start('game', { mode: 'pvp' }));
+        button(y, 'Вдвоём на одном экране', 0xe5484d, () => this.scene.start('game', { mode: 'pvp', arena: chosenArena }));
         button(y + bh + gap, 'Против бота', 0x3e8ef7, () => { this.pickLevel = true; draw(); });
-        y += 2 * (bh + gap);
+        button(y + 2 * (bh + gap), `Арена: ${chosenArena ?? 'все'}`, 0x5b4b8a, () => { this.pickArena = true; draw(); });
+        y += 3 * (bh + gap);
       } else {
         this.add.text(W / 2, y - bh * 0.75, 'Сложность бота', { fontFamily: 'system-ui', fontSize: font(22), color: '#9aa4b2' }).setOrigin(0.5);
         const levels: [string, BotLevel, number][] = [['Лёгкий', 'easy', 0x2f9e6b], ['Средний', 'medium', 0x3e8ef7], ['Сложный', 'hard', 0xb0413e]];
-        levels.forEach(([label, level, color], i) => button(y + i * (bh + gap), label, color, () => this.scene.start('game', { mode: 'bot', level })));
+        levels.forEach(([label, level, color], i) => button(y + i * (bh + gap), label, color, () => this.scene.start('game', { mode: 'bot', level, arena: chosenArena })));
         button(y + 3 * (bh + gap), 'Назад', 0x3a4256, () => { this.pickLevel = false; draw(); });
         y += 4 * (bh + gap);
       }

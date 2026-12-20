@@ -52,7 +52,7 @@ export class Match {
   boosts: boolean[]; // усиление мотора по скорости (бот Сложный)
   private pendingDeaths: { car: number; reason: RoundResult['reason']; depth?: number }[] = [];
 
-  constructor(readonly mode: Mode, readonly level: BotLevel = 'medium') {
+  constructor(readonly mode: Mode, readonly level: BotLevel = 'medium', readonly onlyArena: string | null = null) {
     this.bot = mode === 'bot' ? new Bot(level) : null;
     this.motors = [PLAYER_MOTOR, this.bot ? this.bot.p.motor : PLAYER_MOTOR];
     this.boosts = [false, !!this.bot?.p.boost];
@@ -60,10 +60,12 @@ export class Match {
   }
 
   private nextArena(): Arena {
-    if (this.bag.length === 0) {
-      this.bag = buildArenas().map((_, i) => i).sort(() => Math.random() - 0.5); // «мешок» без повторов [разбор]
+    // Выбранная в меню арена (для проверки) — всегда она; иначе «мешок» без повторов [разбор].
+    const only = this.onlyArena ? buildArenas().findIndex((a) => a.name === this.onlyArena) : -1;
+    if (only < 0 && this.bag.length === 0) {
+      this.bag = buildArenas().map((_, i) => i).sort(() => Math.random() - 0.5);
     }
-    const i = this.bag.pop()!;
+    const i = only >= 0 && this.bag.length === 0 ? only : this.bag.pop()!;
     this.plays[i] = (this.plays[i] ?? 0) + 1;
     return buildArenas(this.plays[i] - 1)[i]; // строится заново: у некоторых арен стороны чередуются
   }

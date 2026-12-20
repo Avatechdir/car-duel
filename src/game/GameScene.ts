@@ -45,13 +45,16 @@ export class GameScene extends Phaser.Scene {
 
   private level: BotLevel = 'medium';
 
-  init(data: { mode: Mode; level?: BotLevel }) {
+  private onlyArena: string | null = null;
+
+  init(data: { mode: Mode; level?: BotLevel; arena?: string | null }) {
     this.mode = data.mode;
     this.level = data.level ?? 'medium';
+    this.onlyArena = data.arena ?? null;
   }
 
   create() {
-    this.match = new Match(this.mode, this.level);
+    this.match = new Match(this.mode, this.level, this.onlyArena);
     this.fx = new Effects();
     this.lastCount = -1;
     this.resultSounded = false;
@@ -183,7 +186,7 @@ export class GameScene extends Phaser.Scene {
   update(_t: number, deltaMs: number) {
     const m = this.match;
     if (m.phase === 'matchover' && (this.keys.SPACE.isDown || this.keys.ENTER.isDown) && m.phaseTime > 0.8) {
-      this.scene.restart({ mode: this.mode, level: this.level });
+      this.scene.restart({ mode: this.mode, level: this.level, arena: this.onlyArena });
       return;
     }
     const dt = Math.min(deltaMs / 1000, 0.1);
@@ -296,7 +299,7 @@ export class GameScene extends Phaser.Scene {
     this.centerText.setPosition(W / 2, m.phase === 'matchover' || this.paused ? H * 0.36 : H / 2).setText(msg).setFontSize(portrait ? 30 : big);
 
     // Кнопки интерфейса: пауза в углу, на паузе и после партии «Ещё раз» / «Продолжить» и «Меню».
-    const restart = () => this.scene.restart({ mode: this.mode, level: this.level });
+    const restart = () => this.scene.restart({ mode: this.mode, level: this.level, arena: this.onlyArena });
     const menu = () => this.scene.start('menu');
     const bw = Math.min(240, W * 0.4), bh = Math.max(48, Math.min(64, H * 0.12));
     this.uiButtons = [];

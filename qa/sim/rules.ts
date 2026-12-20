@@ -14,7 +14,7 @@ const decided = (m: Match) => m.result !== null;
 const settle = (m: Match, s = 1) => runUntil(m, idle, () => false, s);
 
 seed(1);
-const DOME = 'Купол с полкой';
+const DOME = 'Купол';
 
 // 1. Шлем о пол: перевёрнутая машинка падает головой вниз.
 {
@@ -43,16 +43,16 @@ const DOME = 'Купол с полкой';
   check('шлем о шлем: ничья, счёт 0:0', m.result?.loser === -1 && m.result.reason === 'шлем о шлем' && m.score.join() === '0,0', JSON.stringify(m.result) + ' счёт ' + m.score);
 }
 
-// 3. Шлем о кузов соперника: проигрывает тот, чья голова.
+// 3. Шлем о кузов соперника: синяя повёрнута на 90° (шлем смотрит влево) и летит шлемом в бок красной.
 {
   const m = newMatch('pvp', DOME);
   skipCountdown(m);
-  settle(m, 1);
   const red = m.cars[0], blue = m.cars[1];
+  place(red, -4, m.arena.floorY + 1.1, 0);
+  runUntil(m, idle, () => false, 0.5);
   const rb = red.body.getPosition();
-  place(blue, rb.x, rb.y + 2.2, Math.PI);
-  const bh = blue.head.getPosition();
-  place(blue, blue.body.getPosition().x + (rb.x + 1.1 - bh.x), blue.body.getPosition().y, Math.PI); // голова над капотом красной
+  place(blue, rb.x + 4, rb.y + 0.1, Math.PI / 2);
+  for (const b of [blue.body, ...blue.wheels, blue.head]) b.setLinearVelocity(Vec2(-9, 1));
   runUntil(m, idle, decided, 3);
   check('шлем о кузов соперника: очко красному', m.result?.loser === 1 && m.score.join() === '1,0', JSON.stringify(m.result) + ' счёт ' + m.score);
 }

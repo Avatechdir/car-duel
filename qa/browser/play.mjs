@@ -43,11 +43,27 @@ const state = (page) => page.evaluate(() => {
   return { phase: m.phase, score: [...m.score], inputs: [...m.inputs], arena: m.arena.name,
     cars: m.cars.map((c) => ({ x: c.body.getPosition().x, y: c.body.getPosition().y })), result: m.result };
 });
-async function tapMenu(page, view, which) {
+// Раскладка меню повторяет MenuScene (main.ts): кнопки от H*0.32 с шагом bh+gap, масштаб k на маленьком экране.
+function menuY(view, i) {
   const { width: W, height: H } = VIEWS[view].viewport;
-  const y = which === 'pvp' ? H * 0.45 : H * 0.45 + 90;
-  if (VIEWS[view].hasTouch) await page.touchscreen.tap(W / 2, y); else await page.mouse.click(W / 2, y);
+  const k = Math.min(1, H / 640, W / 480), bh = Math.round(64 * k), gap = Math.round(14 * k);
+  return H * 0.32 + i * (bh + gap);
+}
+async function tap(page, view, x, y) {
+  if (VIEWS[view].hasTouch) await page.touchscreen.tap(x, y); else await page.mouse.click(x, y);
   await page.waitForTimeout(300);
+}
+// which: 'pvp' | 'easy' | 'medium' | 'hard'
+async function tapMenu(page, view, which) {
+  const W = VIEWS[view].viewport.width;
+  if (which === 'pvp') return tap(page, view, W / 2, menuY(view, 0));
+  await tap(page, view, W / 2, menuY(view, 1));
+  if (which === 'levels') return;
+  await tap(page, view, W / 2, menuY(view, ['easy', 'medium', 'hard'].indexOf(which)));
+}
+async function toMenu(page) {
+  await page.keyboard.press('Escape'); await page.waitForTimeout(150);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300);
 }
 async function waitPhase(page, phase, ms = 6000) {
   const t0 = Date.now();
@@ -64,10 +80,11 @@ for (const view of Object.keys(VIEWS)) {
   check(`${view}: из меню запускается игра вдвоём`, started);
   await page.waitForTimeout(600);
   await shot(page, `${view}-2-вдвоём`);
-  await page.keyboard.press('Escape');
-  await page.waitForTimeout(300);
-  await tapMenu(page, view, 'bot');
-  check(`${view}: из меню запускается игра с ботом`, await waitPhase(page, 'play'));
+  await toMenu(page);
+  await tapMenu(page, view, 'levels');
+  await shot(page, `${view}-2б-уровни`);
+  await tap(page, view, VIEWS[view].viewport.width / 2, menuY(view, 2));
+  check(`${view}: из меню запускается игра с ботом (сложный)`, await waitPhase(page, 'play') && (await page.evaluate(() => window.match.level)) === 'hard');
   await page.waitForTimeout(1200);
   await shot(page, `${view}-3-бот`);
   await ctx.close();
@@ -91,8 +108,8 @@ for (const view of Object.keys(VIEWS)) {
   const both = await state(page);
   await page.keyboard.up('KeyD'); await page.keyboard.up('ArrowLeft');
   check('клавиатура: оба игрока одновременно', both.inputs.join() === '1,-1', `inputs ${both.inputs}`);
-  await page.keyboard.press('Escape');
-  await tapMenu(page, 'ноутбук-1440', 'bot');
+  await toMenu(page);
+  await tapMenu(page, 'ноутбук-1440', 'medium');
   await waitPhase(page, 'play');
   await page.keyboard.down('ArrowRight');
   await page.waitForTimeout(150);
@@ -162,8 +179,9 @@ for (const view of ['ноутбук-1440', 'телефон-горизонтал�
   check(`${view}: на 5 очках партия кончается`, over && s.score.join() === '5,0', `фаза ${s.phase}, счёт ${s.score}`);
   await page.waitForTimeout(1000);
   await shot(page, `${view}-6-победа`);
-  if (VIEWS[view].hasTouch) await page.touchscreen.tap(VIEWS[view].viewport.width / 2, VIEWS[view].viewport.height / 2);
-  else await page.keyboard.press('Space');
+  // Кнопка «Ещё раз» слева от центра на высоте 0.55 (GameScene.drawHud).
+  { const { width: W, height: H } = VIEWS[view].viewport; const bw = Math.min(240, W * 0.4), bh = Math.max(48, Math.min(64, H * 0.12));
+    await tap(page, view, W / 2 - bw / 2 - 8, H * 0.55 + bh / 2); }
   await page.waitForTimeout(500);
   const s2 = await state(page);
   check(`${view}: переигровка — счёт 0:0, новый отсчёт`, s2.score.join() === '0,0' && (s2.phase === 'countdown' || s2.phase === 'play'), `фаза ${s2.phase}, счёт ${s2.score}`);
@@ -171,17 +189,38 @@ for (const view of ['ноутбук-1440', 'телефон-горизонтал�
   await ctx.close();
 }
 
-// 5. Поворот телефона посреди раунда.
+// 5. Пауза и поворот телефона посреди раунда: время раунда должно стоять.
 {
-  const { ctx, page } = await open('телефон-горизонтально');
-  await tapMenu(page, 'телефон-горизонтально', 'pvp');
+  const view = 'телефон-горизонтально';
+  const { ctx, page } = await open(view);
+  const { width: W, height: H } = VIEWS[view].viewport;
+  const rt = () => page.evaluate(() => window.match.roundTime);
+  await tapMenu(page, view, 'pvp');
   await waitPhase(page, 'play');
-  await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(500);
+  await tap(page, view, W - 32, 32); // кнопка II
+  const t1 = await rt(); await page.waitForTimeout(1000); const t2 = await rt();
+  check('пауза: кнопка II останавливает раунд', t1 > 0 && t2 === t1, `время ${t1.toFixed(2)} → ${t2.toFixed(2)}`);
+  await shot(page, `${view}-8-пауза`);
+  const bw = Math.min(240, W * 0.4), bh = Math.max(48, Math.min(64, H * 0.12));
+  await tap(page, view, W / 2 - bw / 2 - 8, H * 0.55 + bh / 2); // «Продолжить»
+  await page.waitForTimeout(500);
+  check('пауза: «Продолжить» запускает время', (await rt()) > t2);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(300);
+  const p1 = await rt(); await page.waitForTimeout(1000); const p2 = await rt();
+  check('поворот в вертикаль: раунд стоит', p2 === p1, `время ${p1.toFixed(2)} → ${p2.toFixed(2)}`);
   await shot(page, 'поворот-в-вертикаль');
   await page.setViewportSize({ width: 844, height: 390 });
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(600);
+  check('поворот обратно: раунд идёт', (await rt()) > p2);
   await shot(page, 'поворот-обратно');
+  await tap(page, view, W - 32, 32);
+  await tap(page, view, W / 2 + 8 + bw / 2, H * 0.55 + bh / 2); // «Меню»
+  await page.waitForTimeout(400);
+  await shot(page, `${view}-9-из-паузы-в-меню`);
+  await tapMenu(page, view, 'easy');
+  check('из паузы в меню и обратно в игру (лёгкий)', (await waitPhase(page, 'play')) && (await page.evaluate(() => window.match.level)) === 'easy');
   await ctx.close();
 }
 

@@ -2,10 +2,12 @@
 import { Match } from '../../src/sim/match';
 import { Bot } from '../../src/sim/bot';
 import { WORLD } from '../../src/sim/config';
+import type { BotLevel } from '../../src/sim/config';
 import { arenaNames, fmt, newMatch, seed, skipCountdown } from './lib';
 
 seed(3);
 const N = Number(process.argv[2] ?? 30);
+const LEVELS = (process.argv[3] ?? 'easy,medium,hard').split(',') as BotLevel[];
 
 type P = (m: Match) => number;
 function players(): Record<string, () => P> {
@@ -16,18 +18,18 @@ function players(): Record<string, () => P> {
       let d = 0, t = 0;
       return () => { t -= WORLD.dt; if (t <= 0) { d = [-1, 0, 1][Math.floor(Math.random() * 3)]; t = 0.2 + Math.random(); } return d; };
     },
-    'такой же бот': () => { const b = new Bot(); return (m) => b.decide(m, 0, WORLD.dt); },
+    'бот medium за красного': () => { const b = new Bot('medium'); return (m) => b.decide(m, 0, WORLD.dt); },
   };
 }
 
-for (const [pname, mk] of Object.entries(players())) {
-  console.log(`\n== Игрок: ${pname}`);
+for (const level of LEVELS) for (const [pname, mk] of Object.entries(players())) {
+  console.log(`\n== Бот ${level}, игрок: ${pname}`);
   for (const arena of arenaNames()) {
     const res = { bot: 0, player: 0, draw: 0, long: 0 };
     const reasons: Record<string, number> = {};
     const len: number[] = [];
     for (let r = 0; r < N; r++) {
-      const m = newMatch('bot', arena);
+      const m = newMatch('bot', arena, level);
       skipCountdown(m);
       const p = mk();
       let t = 0;

@@ -16,7 +16,7 @@ seed(2);
 
 // 1. Параметры собранной машинки (читаются из тел planck, а не из config).
 {
-  const m = newMatch('pvp', 'Купол с полкой');
+  const m = newMatch('pvp', 'Купол');
   const c = m.cars[0];
   const g = m.world.getGravity();
   check('гравитация −9.81 [разбор]', near(g.y, -9.81) && g.x === 0, `${g.y}`);
@@ -52,7 +52,7 @@ seed(2);
 
 // 2. Поведение на ровном полу купола (x≈0): газ с места.
 {
-  const m = newMatch('pvp', 'Купол с полкой');
+  const m = newMatch('pvp', 'Купол');
   skipCountdown(m);
   const c = m.cars[0];
   place(c, -1, m.arena.floorY + 1.1, 0);
@@ -77,7 +77,7 @@ seed(2);
 
 // 3. Вращение в воздухе: машинка высоко, кнопка держится 1 с.
 {
-  const m = newMatch('pvp', 'Купол с полкой');
+  const m = newMatch('pvp', 'Купол');
   skipCountdown(m);
   const c = m.cars[0];
   place(c, -10, 4, 0);
@@ -138,7 +138,7 @@ function randomPolicy() {
 
 // 6. Удар на большой скорости: машинку бросаем в боковую стену купола со скоростью 40 м/с.
 for (const v of [20, 40, 60]) {
-  const m = newMatch('pvp', 'Купол с полкой');
+  const m = newMatch('pvp', 'Купол');
   skipCountdown(m);
   const c = m.cars[0];
   place(m.cars[1], 9, m.arena.floorY + 1.1, 0);
@@ -170,10 +170,10 @@ for (const name of arenaNames()) {
 // 8. Цена шага физики (Node, M1 Pro): чтобы оценить запас на слабом телефоне.
 {
   const N = 5000;
-  let m = newMatch('pvp', 'Купол с полкой'), steps = 0, ms = 0;
+  let m = newMatch('pvp', 'Купол'), steps = 0, ms = 0;
   const pol = randomPolicy();
   while (steps < N) {
-    if (m.phase !== 'play') { m = newMatch('pvp', 'Купол с полкой'); skipCountdown(m); }
+    if (m.phase !== 'play') { m = newMatch('pvp', 'Купол'); skipCountdown(m); }
     const t0 = performance.now();
     m.update(WORLD.dt, pol(m));
     ms += performance.now() - t0;

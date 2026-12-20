@@ -24,10 +24,10 @@ const levelInAir = (m: Match, me: number) => {
       'газ 1 с, потом тихо (газ 0.3 с из 0.6)': (dir) => (_m, _me, t) => (t < 1 || t % 0.6 < 0.3 ? dir : 0),
     };
     for (const [wname, mk] of Object.entries(ways)) {
-      for (const me of [0, 1]) for (const tilt of [1, -1]) {
+      for (const me of [0, 1]) for (const tilt of [0, 1, -1]) {
         const m = newMatch('pvp', name);
         const s = m.seesaws[0].body;
-        s.setTransform(s.getPosition(), 0.32 * tilt);
+        if (tilt !== 0) s.setTransform(s.getPosition(), 0.32 * tilt); // 0 — как в игре на старте
         skipCountdown(m);
         const dir = me === 0 ? 1 : -1, ctl = mk(dir);
         const c = m.cars[me];
@@ -45,7 +45,7 @@ const levelInAir = (m: Match, me: number) => {
         }
         const x = c.body.getPosition().x * dir;
         const ok = x > pit.x1 + 1.5 && !m.result;
-        const lowEnd = (tilt > 0) === (me === 0) ? 'ближний конец внизу' : 'ближний конец вверху';
+        const lowEnd = tilt === 0 ? 'качели как на старте' : (tilt > 0) === (me === 0) ? 'ближний конец внизу' : 'ближний конец вверху';
         console.log(`${ok ? 'OK  ' : 'FAIL'} ${me === 0 ? 'красный слева' : 'синий справа'}, ${lowEnd}, «${wname}»: ` +
           (ok ? `переехал за ${fmt(t, 1)} с` : m.result ? `погиб: ${JSON.stringify(m.result)} на ${fmt(m.roundTime, 1)} с, дальше всего x=${fmt(maxProgress, 1)}${onSeesaw ? ', был на качелях' : ', до качелей не доехал'}`
             : `не переехал за 10 с, стоит x=${fmt(x, 1)}, наклон ${fmt(c.tilt() / DEG, 0)}°`));

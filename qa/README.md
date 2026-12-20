@@ -10,6 +10,7 @@
     ./run.sh sim/physics.ts              # параметры тел против docs/crash-it-physics.md, газ с места, проваливания, качели, цена шага
     ./run.sh sim/bot.ts 30               # бот против разных игроков на всех аренах (30 раундов на арену)
     ./run.sh sim/arena-moves.ts          # переезд через качели с обеих сторон, приземление после изгибов
+    ./run.sh sim/botduel.ts 150          # бот против бота: 7 пар уровней × 150 раундов на арену, метрики интересности
 
 В браузере (нужен `npx vite --port 5199` в корне проекта):
 
@@ -18,5 +19,6 @@
     node browser/seesaw.mjs URL ПАПКА    # кадры заезда на качели
     node browser/published.mjs           # опубликованная версия на телефоне
     node browser/profile.mjs             # профиль кадра при CPU×4
+    node browser/heatmap.mjs             # тепловые карты из sim/botduel.ts
 
 Скриншоты пишутся в `qa/out/` (вне git).

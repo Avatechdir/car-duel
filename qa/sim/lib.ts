@@ -3,6 +3,7 @@ import { Vec2 } from 'planck';
 import { Match, Mode } from '../../src/sim/match';
 import type { Car } from '../../src/sim/car';
 import { WORLD } from '../../src/sim/config';
+import type { BotLevel } from '../../src/sim/config';
 import { buildArenas } from '../../src/sim/arenas';
 
 // Mulberry32: один и тот же seed даёт те же арены, мешок и броски монетки бота.
@@ -30,8 +31,8 @@ export function arenaNames(): string[] {
   return buildArenas().map((a) => a.name);
 }
 
-export function newMatch(mode: Mode, arena?: string): Match {
-  const m = new Match(mode);
+export function newMatch(mode: Mode, arena?: string, level?: BotLevel): Match {
+  const m = new Match(mode, level);
   if (arena) onArena(m, arena);
   return m;
 }

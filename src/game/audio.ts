@@ -48,8 +48,13 @@ class Sound {
       comp.ratio.value = 4;
       this.master.connect(comp).connect(ctx.destination);
       this.sfx = ctx.createGain();
-      this.sfx.gain.value = 2; // запас до клиппинга ~10 дБ по замеру пиков, поднимаем эффекты
-      this.sfx.connect(this.master);
+      this.sfx.gain.value = 0.8;
+      // Общий фильтр низких частот на эффектах: без писка и звона.
+      const soft = ctx.createBiquadFilter();
+      soft.type = 'lowpass';
+      soft.frequency.value = 1800;
+      soft.Q.value = 0.5;
+      this.sfx.connect(soft).connect(this.master);
       this.engineBus = ctx.createGain();
       this.engineBus.connect(this.sfx);
       this.duck = ctx.createGain();
@@ -189,26 +194,25 @@ class Sound {
   impact(strength: number) {
     if (strength < 2 || !this.gate('impact', 0.08)) return;
     const k = Math.min(1, (strength - 2) / 9);
-    this.tone('sine', 140 + 40 * k, 45, 0.35 + 0.5 * k, 0.18 + 0.1 * k);
-    this.burst('bandpass', 2400, 600, 1.5, 0.15 + 0.4 * k, 0.12 + 0.15 * k);
-    if (k > 0.5) this.tone('square', 320, 180, 0.06 * k, 0.25); // лязг железа
+    this.tone('sine', 90 + 25 * k, 38, 0.35 + 0.5 * k, 0.2 + 0.1 * k);
+    this.burst('lowpass', 900, 250, 0.7, 0.15 + 0.35 * k, 0.12 + 0.12 * k);
   }
 
   // Приземление и удар о стену: мягкий «бум» и шорох.
   bump(strength: number) {
     if (strength < 3.5 || !this.gate('bump', 0.1)) return;
     const k = Math.min(1, (strength - 3.5) / 8);
-    this.tone('sine', 90 + 30 * k, 40, 0.2 + 0.35 * k, 0.15 + 0.1 * k);
-    this.burst('lowpass', 900, 200, 0.7, 0.08 + 0.15 * k, 0.15);
+    this.tone('sine', 70 + 20 * k, 35, 0.2 + 0.3 * k, 0.15 + 0.1 * k);
+    this.burst('lowpass', 500, 150, 0.7, 0.06 + 0.12 * k, 0.15);
   }
 
   // Удар по шлему: звон шлема (несколько расстроенных треугольников) и провал музыки.
   headHit() {
     const ctx = this.ready();
     if (!ctx) return;
-    for (const f of [520, 783, 1046, 1390]) this.tone('triangle', f, f * 0.97, 0.12, 0.6);
-    this.tone('sine', 180, 50, 0.6, 0.3);
-    this.burst('highpass', 3000, 1500, 0.8, 0.25, 0.2);
+    this.tone('sine', 130, 45, 0.7, 0.35);
+    this.tone('triangle', 220, 160, 0.08, 0.3);
+    this.burst('lowpass', 1200, 200, 0.7, 0.3, 0.25);
     const t = ctx.currentTime;
     this.duck.gain.cancelScheduledValues(t);
     this.duck.gain.setTargetAtTime(0.15, t, 0.02);
@@ -217,13 +221,12 @@ class Sound {
 
   // Победа в раунде: короткий восходящий мотив. draw — ничья: два «ну-ну».
   roundEnd(draw: boolean) {
-    const notes = draw ? [392, 349] : [523, 659, 784, 1046];
-    notes.forEach((f, i) => this.tone('square', f, f, 0.07, 0.18, 0.35 + i * 0.11));
+    const notes = draw ? [196, 175] : [196, 247, 294, 392];
+    notes.forEach((f, i) => this.tone('triangle', f, f, 0.12, 0.25, 0.35 + i * 0.12));
   }
 
   splash() {
-    this.burst('lowpass', 2500, 300, 0.6, 0.5, 0.6);
-    this.burst('bandpass', 1200, 3500, 2, 0.15, 0.35, 0.05);
+    this.burst('lowpass', 1200, 200, 0.6, 0.45, 0.6);
   }
 
   // Шум поднимающейся воды: включается и выключается плавно.
@@ -252,17 +255,16 @@ class Sound {
   creak(speed: number) {
     if (speed < 0.25 || !this.gate('creak', 0.35)) return;
     const k = Math.min(1, speed / 1.2);
-    this.burst('bandpass', 900 + 500 * Math.random(), 1600, 18, 0.05 + 0.1 * k, 0.25);
-    this.tone('sawtooth', 210 + 60 * Math.random(), 170, 0.015 + 0.03 * k, 0.22);
+    this.burst('bandpass', 450 + 200 * Math.random(), 600, 8, 0.04 + 0.06 * k, 0.25);
   }
 
   countdown(n: number) {
-    if (n > 0) this.tone('square', 440, 440, 0.08, 0.12);
-    else this.tone('square', 880, 880, 0.1, 0.3);
+    if (n > 0) this.tone('sine', 330, 330, 0.12, 0.15);
+    else this.tone('sine', 440, 440, 0.15, 0.35);
   }
 
   click() {
-    this.tone('triangle', 1200, 800, 0.08, 0.05);
+    this.tone('sine', 500, 350, 0.08, 0.05);
   }
 
   // ---------- Музыка ----------

@@ -54,7 +54,7 @@ export class GameScene extends Phaser.Scene {
     this.fx = new Effects();
     this.lastCount = -1;
     this.resultSounded = false;
-    sound.setMusic('battle');
+    sound.setMusic(null); // в бою музыки пока нет
     this.events.once('shutdown', () => {
       sound.silenceEngines();
       sound.waterRising(false);

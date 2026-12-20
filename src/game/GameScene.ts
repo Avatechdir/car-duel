@@ -79,7 +79,7 @@ export class GameScene extends Phaser.Scene {
   create() {
     const r = this.racer;
     if (r) this.carIds = [this.carIds[0], r.car];
-    this.match = new Match(this.mode, r ? r.level : this.level, this.onlyArena, this.carIds, r ? { temper: r.temper, power: r.power } : {});
+    this.match = new Match(this.mode, r ? r.level : this.level, this.onlyArena, this.carIds, r ? { temper: r.temper, power: r.power, pro: r.pro, mistakes: r.mistakes } : {});
     this.fx = new Effects();
     this.lastCount = -1;
     this.resultSounded = false;

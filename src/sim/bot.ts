@@ -1,6 +1,6 @@
 // Простой бот (одного уровня, параметры Medium из разбора). Возвращает направление -1/0/+1.
 // Упрощённая версия автомата из референса: выравнивание, атака, отступление, уход от воды, выход из застревания.
-import { BOT, BOT_LEVELS, BotLevel, BotParams, DEG } from './config';
+import { BOT, BOT_LEVELS, BOT_PRO, BotLevel, BotParams, DEG } from './config';
 import type { Match } from './match';
 import type { Temper } from './racers';
 import { CLIMB, ClimbRoute } from './climbRoutes';
@@ -28,8 +28,9 @@ export class Bot {
   get climbing() { return this.climb?.phase === 'go' || this.climb?.phase === 'air'; }
 
   // power — множитель мотора гонщика лестницы (подстройка силы по ступеням) [подобрано симуляцией].
-  constructor(readonly level: BotLevel = 'medium', readonly temper: Temper = 'normal', power = 1) {
-    const p = { ...BOT_LEVELS[level] };
+  constructor(readonly level: BotLevel = 'medium', readonly temper: Temper = 'normal', power = 1, pro = false, mistakes?: number) {
+    const p = { ...BOT_LEVELS[level], ...(pro ? BOT_PRO : {}) };
+    if (mistakes !== undefined) p.hesitate = mistakes;
     p.motor = { ...p.motor, wheelTorque: p.motor.wheelTorque * power, vehicleTorque: p.motor.vehicleTorque * power };
     // Характер поверх уровня сложности [на глаз].
     if (temper === 'sleepy') Object.assign(p, { reaction: Math.max(p.reaction, 1.2), hesitate: Math.max(p.hesitate, 0.5) });

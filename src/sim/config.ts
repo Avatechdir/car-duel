@@ -88,6 +88,10 @@ export interface BotParams {
   boost: boolean; // усиление мотора по скорости, как у Hard в разборе
   retreatChance: number; // вероятность отступить от атакующего соперника [разбор: 0.5]
 }
+// Приёмы сильного гонщика поверх уровня Сложный — подобраны перебором против модели сильного игрока:
+// встаёт на дыбы вблизи и держит машинку наклонённой, в воздухе не дёргается, рано уходит на высоту.
+export const BOT_PRO: Partial<BotParams> = { reaction: 0.1, nearTiltTolDeg: 70, farTiltTolDeg: 45, airTiltTolDeg: 28, retreatChance: 0.5, climbFrom: 5 };
+
 export const BOT_LEVELS: Record<BotLevel, BotParams> = {
   easy: {
     motor: { wheelTorque: 500, vehicleTorque: 500, vehicleMaxAngVelDeg: 40, wheelMaxAngVelDeg: 500 }, // [разбор]

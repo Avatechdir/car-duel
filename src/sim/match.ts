@@ -54,8 +54,8 @@ export class Match {
   boosts: boolean[]; // усиление мотора по скорости (бот Сложный)
   private pendingDeaths: { car: number; reason: RoundResult['reason']; depth?: number }[] = [];
 
-  constructor(readonly mode: Mode, readonly level: BotLevel = 'medium', readonly onlyArena: string | null = null, readonly carIds: [CarId, CarId] = ['zhuk', 'zhuk'], botOpts: { temper?: Temper; power?: number } = {}) {
-    this.bot = mode === 'bot' ? new Bot(level, botOpts.temper ?? 'normal', botOpts.power ?? 1) : null;
+  constructor(readonly mode: Mode, readonly level: BotLevel = 'medium', readonly onlyArena: string | null = null, readonly carIds: [CarId, CarId] = ['zhuk', 'zhuk'], botOpts: { temper?: Temper; power?: number; pro?: boolean; mistakes?: number } = {}) {
+    this.bot = mode === 'bot' ? new Bot(level, botOpts.temper ?? 'normal', botOpts.power ?? 1, botOpts.pro, botOpts.mistakes) : null;
     this.motors = [PLAYER_MOTOR, this.bot ? this.bot.p.motor : PLAYER_MOTOR];
     this.boosts = [false, !!this.bot?.p.boost];
     this.newRound();

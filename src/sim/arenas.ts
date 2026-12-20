@@ -482,7 +482,46 @@ function dunes(): Arena {
   });
 }
 
+
+// ---------- Партия 3: идеи Crash IT 10 и 15, без их слабых мест ----------
+
+function bowls(): Arena {
+  // Идея арены 10 — два островка-чаши и полка над разрывом. Слабое место оригинала — из чаши не выбраться.
+  // Своё: чаши мелкие; внешний край — изгиб внутрь, внутренний — пологий трамплин к разрыву: с него прыгают
+  // через щель к сопернику или вылетают на полку над разрывом (второй уровень, единственное место высоко над водой).
+  const xa = 10.4, y0 = -1.6, R = 2.8, end = 55;
+  const pipe = quarterPipe(xa, y0, R, end);
+  const shell = pipeShell(xa, y0, R, end, 1.0, -30);
+  const last = shell[shell.length - 1];
+  const half: V[] = [
+    { x: 1.6, y: -3.4 }, { x: 1.6, y: -0.1 }, { x: 2.0, y: 0.15 }, { x: 2.6, y: 0.1 }, { x: 4.2, y: -0.8 }, { x: 6, y: -1.5 }, { x: 7.4, y: -1.7 },
+    { x: 9.2, y: -1.65 }, ...pipe.slice(1), ...shell, { x: last.x - 0.6, y: last.y - 1.3 }, { x: 9, y: -4.8 }, { x: 4.5, y: -5.4 }, { x: 2.2, y: -4.6 },
+  ];
+  const right = half.reverse();
+  const left = right.map(flip).reverse();
+  const shelf = roundedBox(0, 2.6, 4.4, 0.9);
+  return finish({
+    name: 'Чаши', tag: 'crash', view: { x0: -17, y0: -8.5, x1: 17, y1: 12 }, walls: [], props: [left, right, shelf], chains: [left, right, shelf],
+    floorY: -1.7, spawnX: 7.2, spawnFrom: 2, safe: [{ x: 0, y: 3.1 }],
+    seesaws: [], pits: [{ x0: -1.6, x1: 1.6, jumpable: true }],
+  });
+}
+
+function twinSeesaws(): Arena {
+  // Идея арены 15 — цепочка из двух качелей. Слабое место оригинала — много самопереворотов на двух качелях.
+  // Своё: арена обычной ширины, качели короче, ход до 16° и сильнее демпфированы — перекидывают, но не швыряют;
+  // между ними невысокий бугор-перемычка. Старт на внешних концах качелей.
+  const r = room(OVAL);
+  const mound = circle(0, -9.6, 3.4, 60).filter((p) => p.y > -6.85);
+  const swing = (x: number): Seesaw => ({ x, y: -4.6, shape: plank(8.6, 1.2, 0.15, 0.45), limit: (16 * Math.PI) / 180, damping: 3 });
+  return finish({
+    name: 'Двое качелей', tag: 'crash', view: OVAL_VIEW, walls: r.walls, props: [mound], chains: [r.interior, mound],
+    floorY: -6.8, spawnX: 0, safe: [{ x: 0, y: -5.6 }], seesaws: [swing(-6.4), swing(6.4)],
+    spawns: [{ x: -8.4, y: -3.0 }, { x: 8.4, y: -3.0 }],
+  });
+}
+
 // turn — сколько раз эта арена уже выпадала в партии (для арен, где стороны чередуются).
 export function buildArenas(turn = 0): Arena[] {
-  return [bridge(), centerSeesaw(), drum(), waves(), step(turn), raft(), twoShelves(turn), bowlIsland(), twoIslands(), plateau(), highSeesaw(), tiers(turn), capsule(), arch(), crevice(), carousel(), dunes()];
+  return [bridge(), centerSeesaw(), drum(), waves(), step(turn), raft(), twoShelves(turn), bowlIsland(), twoIslands(), plateau(), highSeesaw(), tiers(turn), capsule(), arch(), crevice(), carousel(), dunes(), bowls(), twinSeesaws()];
 }

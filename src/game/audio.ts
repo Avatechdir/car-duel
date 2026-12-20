@@ -1,4 +1,4 @@
-// Все звуки синтезируются на лету через Web Audio — файлов нет, лицензии не нужны.
+// Звуки: записи CC0 из public/sfx (источники — CREDITS.md) плюс несколько мягких синтезированных (вода, скрип).
 // Шины (скилл audio-design): master ← { music ← musicDuck, sfx }. Громкость задаётся ползунком 0..1, в гейн идёт квадрат.
 // iPhone/Safari разрешают звук только после касания: контекст создаётся и «будится» в unlock() из обработчика жеста.
 
@@ -14,12 +14,11 @@ class Sound {
   private music!: GainNode;
   private duck!: GainNode;
   private noise!: AudioBuffer;
-  private engines: { osc: OscillatorNode; sub: OscillatorNode; filter: BiquadFilterNode; gain: GainNode }[] = [];
+  private engines: { src: AudioBufferSourceNode; filter: BiquadFilterNode; gain: GainNode }[] = [];
+  private buffers: Record<string, AudioBuffer | undefined> = {};
+  private musicNode: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
   private rumble: { src: AudioBufferSourceNode; gain: GainNode; filter: BiquadFilterNode } | null = null;
   private musicMode: MusicMode = null;
-  private musicTimer = 0;
-  private nextNote = 0;
-  private step = 0;
   private last: Record<string, number> = {};
   volume = 0.8;
   muted = false;
@@ -60,13 +59,13 @@ class Sound {
       this.duck = ctx.createGain();
       this.duck.connect(this.master);
       this.music = ctx.createGain();
-      this.music.gain.value = 0.6;
+      this.music.gain.value = 0.5;
       this.music.connect(this.duck);
       this.noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
       const d = this.noise.getChannelData(0);
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
       this.applyVolume();
-      if (this.musicMode) this.startMusic();
+      void this.load();
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume();
   }
@@ -114,20 +113,6 @@ class Sound {
     g.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
   }
 
-  private tone(type: OscillatorType, f0: number, f1: number, peak: number, dur: number, at = 0, dest?: AudioNode) {
-    const ctx = this.ready();
-    if (!ctx) return;
-    const t = ctx.currentTime + at;
-    const o = ctx.createOscillator(), g = ctx.createGain();
-    o.type = type;
-    o.frequency.setValueAtTime(f0, t);
-    o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
-    this.env(g, t, peak, 0.005, dur);
-    o.connect(g).connect(dest ?? this.sfx);
-    o.start(t);
-    o.stop(t + dur + 0.05);
-  }
-
   private burst(type: BiquadFilterType, f0: number, f1: number, q: number, peak: number, dur: number, at = 0, dest?: AudioNode) {
     const ctx = this.ready();
     if (!ctx) return;
@@ -147,82 +132,73 @@ class Sound {
 
   // ---------- Игровые звуки ----------
 
-  // Мотор: мягкий тёплый гул — синус и треугольник октавой ниже через фильтр низких частот, плюс тихий шорох.
-  // Узкий диапазон высоты; без газа почти тишина. Два тембра разнесены по высоте (красный выше примерно на кварту),
-  // чтобы два мотора вместе не давали биений. rev и throttle 0..1.
+  // Мотор: записанная петля (public/sfx/engine.wav). Скорость проигрывания меняется в узком диапазоне по оборотам,
+  // у красного петля чуть выше, у синего ниже. Без газа почти тишина. rev и throttle 0..1.
   engine(i: number, rev: number, throttle: number, on: boolean) {
-    const ctx = this.ready();
-    if (!ctx) return;
+    const ctx = this.ready(), buf = this.buffers.engine;
+    if (!ctx || !buf) return;
     let e = this.engines[i];
     if (!e) {
-      const osc = ctx.createOscillator(), sub = ctx.createOscillator(), filter = ctx.createBiquadFilter(), gain = ctx.createGain();
-      osc.type = 'sine';
-      sub.type = 'triangle';
+      const src = ctx.createBufferSource(), filter = ctx.createBiquadFilter(), gain = ctx.createGain();
+      src.buffer = buf;
+      src.loop = true;
       filter.type = 'lowpass';
-      filter.Q.value = 0.7;
+      filter.frequency.value = 900;
       gain.gain.value = 0;
-      const subGain = ctx.createGain();
-      subGain.gain.value = 0.6;
-      osc.connect(filter);
-      sub.connect(subGain).connect(filter);
-      const hiss = ctx.createBufferSource(), hissF = ctx.createBiquadFilter(), hissG = ctx.createGain();
-      hiss.buffer = this.noise;
-      hiss.loop = true;
-      hissF.type = 'lowpass';
-      hissF.frequency.value = 400;
-      hissG.gain.value = 0.15;
-      hiss.connect(hissF).connect(hissG).connect(filter);
-      hiss.start();
-      filter.connect(gain).connect(this.engineBus);
-      osc.start();
-      sub.start();
-      e = this.engines[i] = { osc, sub, filter, gain };
+      src.connect(filter).connect(gain).connect(this.engineBus);
+      src.start(0, Math.random() * buf.duration);
+      e = this.engines[i] = { src, filter, gain };
     }
-    const t = ctx.currentTime, base = i === 0 ? 92 : 69, span = i === 0 ? 0.45 : 0.45; // до +45% по высоте
-    const f = base * (1 + span * rev);
-    e.osc.frequency.setTargetAtTime(f, t, 0.15);
-    e.sub.frequency.setTargetAtTime(f / 2, t, 0.15);
-    e.filter.frequency.setTargetAtTime(350 + 450 * rev * throttle, t, 0.15);
-    e.gain.gain.setTargetAtTime(on ? 0.004 + 0.035 * throttle * (0.4 + 0.6 * rev) : 0, t, throttle > 0 ? 0.12 : 0.25);
+    const t = ctx.currentTime, base = i === 0 ? 1.0 : 0.8;
+    e.src.playbackRate.setTargetAtTime(base * (1 + 0.35 * rev), t, 0.15);
+    e.filter.frequency.setTargetAtTime(700 + 600 * rev * throttle, t, 0.15);
+    e.gain.gain.setTargetAtTime(on ? 0.02 + 0.13 * throttle * (0.5 + 0.5 * rev) : 0, t, throttle > 0 ? 0.12 : 0.25);
   }
 
   silenceEngines() {
     for (let i = 0; i < this.engines.length; i++) this.engine(i, 0, 0, false);
   }
 
-  // Машинка о машинку: глухой удар + металлический шум, громче при сильном ударе. strength — м/с по нормали.
+  // Сэмпл с небольшим разбросом высоты и громкости, чтобы повторы не звучали одинаково.
+  private play(name: string, volume: number, rate = 1, at = 0) {
+    const ctx = this.ready(), buf = this.buffers[name];
+    if (!ctx || !buf) return;
+    const src = ctx.createBufferSource(), g = ctx.createGain();
+    src.buffer = buf;
+    src.playbackRate.value = rate * (0.94 + Math.random() * 0.12);
+    g.gain.value = volume * (0.9 + Math.random() * 0.2);
+    src.connect(g).connect(this.sfx);
+    src.start(ctx.currentTime + at);
+  }
+
+  // Машинка о машинку: глухие удары трёх сил. strength — м/с по нормали.
   impact(strength: number) {
     if (strength < 2 || !this.gate('impact', 0.08)) return;
     const k = Math.min(1, (strength - 2) / 9);
-    this.tone('sine', 90 + 25 * k, 38, 0.35 + 0.5 * k, 0.2 + 0.1 * k);
-    this.burst('lowpass', 900, 250, 0.7, 0.15 + 0.35 * k, 0.12 + 0.12 * k);
+    this.play(k < 0.3 ? 'hit-light' : k < 0.7 ? 'hit-medium' : 'hit-heavy', 0.5 + 0.5 * k);
   }
 
-  // Приземление и удар о стену: мягкий «бум» и шорох.
+  // Приземление и удар о стену.
   bump(strength: number) {
     if (strength < 3.5 || !this.gate('bump', 0.1)) return;
     const k = Math.min(1, (strength - 3.5) / 8);
-    this.tone('sine', 70 + 20 * k, 35, 0.2 + 0.3 * k, 0.15 + 0.1 * k);
-    this.burst('lowpass', 500, 150, 0.7, 0.06 + 0.12 * k, 0.15);
+    this.play('land', 0.25 + 0.45 * k, 0.9);
   }
 
-  // Удар по шлему: звон шлема (несколько расстроенных треугольников) и провал музыки.
+  // Удар по шлему: тяжёлый удар плюс глухой стук по шлему (ниже на полтона), музыка притихает.
   headHit() {
     const ctx = this.ready();
     if (!ctx) return;
-    this.tone('sine', 130, 45, 0.7, 0.35);
-    this.tone('triangle', 220, 160, 0.08, 0.3);
-    this.burst('lowpass', 1200, 200, 0.7, 0.3, 0.25);
+    this.play('hit-heavy', 0.9, 0.85);
+    this.play('helmet', 0.5, 0.8);
     const t = ctx.currentTime;
     this.duck.gain.cancelScheduledValues(t);
     this.duck.gain.setTargetAtTime(0.15, t, 0.02);
     this.duck.gain.setTargetAtTime(1, t + 1.6, 0.4);
   }
 
-  // Победа в раунде: короткий восходящий мотив. draw — ничья: два «ну-ну».
   roundEnd(draw: boolean) {
-    const notes = draw ? [196, 175] : [196, 247, 294, 392];
-    notes.forEach((f, i) => this.tone('triangle', f, f, 0.12, 0.25, 0.35 + i * 0.12));
+    this.play(draw ? 'draw' : 'win', 0.45, 0.9, 0.35);
   }
 
   splash() {
@@ -259,16 +235,15 @@ class Sound {
   }
 
   countdown(n: number) {
-    if (n > 0) this.tone('sine', 330, 330, 0.12, 0.15);
-    else this.tone('sine', 440, 440, 0.15, 0.35);
+    this.play(n > 0 ? 'tick' : 'go', n > 0 ? 0.5 : 0.45, n > 0 ? 1 : 0.9);
   }
 
   click() {
-    this.tone('sine', 500, 350, 0.08, 0.05);
+    this.play('click', 0.4);
   }
 
   // ---------- Музыка ----------
-  // Меню: мягкое арпеджио. Бой: тихий бас и хай-хэт. Ноты планируются с запасом 0.2 с.
+  // В меню — спокойная записанная петля (public/sfx/menu-music.mp3), в бою музыки нет.
 
   setMusic(mode: MusicMode) {
     if (mode === this.musicMode) return;
@@ -277,36 +252,41 @@ class Sound {
   }
 
   private startMusic() {
-    window.clearInterval(this.musicTimer);
     const ctx = this.ctx;
-    if (!ctx || !this.musicMode) return;
-    this.nextNote = ctx.currentTime + 0.1;
-    this.step = 0;
-    this.musicTimer = window.setInterval(() => this.schedule(), 50);
+    if (!ctx) return;
+    if (this.musicNode) {
+      const old = this.musicNode;
+      old.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.3);
+      old.src.stop(ctx.currentTime + 1.5);
+      this.musicNode = null;
+    }
+    const buf = this.buffers['menu-music'];
+    if (this.musicMode !== 'menu' || !buf) return;
+    const src = ctx.createBufferSource(), gain = ctx.createGain();
+    src.buffer = buf;
+    src.loop = true;
+    gain.gain.value = 0;
+    gain.gain.setTargetAtTime(0.45, ctx.currentTime, 0.8);
+    src.connect(gain).connect(this.music);
+    src.start();
+    this.musicNode = { src, gain };
   }
 
-  private schedule() {
-    const ctx = this.ready();
-    if (!ctx) return;
-    const menu = this.musicMode === 'menu';
-    const beat = menu ? 60 / 100 / 2 : 60 / 128 / 2; // восьмые
-    const scale = [0, 3, 5, 7, 10, 12]; // минорная пентатоника
-    const chords = [57, 53, 48, 55]; // A, F, C, G (MIDI)
-    while (this.nextNote < ctx.currentTime + 0.2) {
-      const t = this.nextNote - ctx.currentTime, bar = Math.floor(this.step / 8) % 4, root = chords[bar];
-      const midi = (n: number) => 440 * Math.pow(2, (n - 69) / 12);
-      if (menu) {
-        const n = root + scale[(this.step * 2 + bar) % scale.length];
-        this.tone('triangle', midi(n + 12), midi(n + 12), 0.08, beat * 1.6, t, this.music);
-        if (this.step % 8 === 0) this.tone('sine', midi(root - 12), midi(root - 12), 0.12, beat * 7, t, this.music);
-      } else {
-        if (this.step % 2 === 0) this.tone('sine', midi(root - 24), midi(root - 24) * 0.98, 0.16, beat * 1.2, t, this.music);
-        this.burst('highpass', 7000, 6000, 1, this.step % 2 ? 0.03 : 0.05, 0.04, t, this.music);
-        if (this.step % 8 === 4) this.burst('bandpass', 1800, 900, 1.2, 0.06, 0.12, t, this.music);
-      }
-      this.nextNote += beat;
-      this.step++;
-    }
+  // Загрузка записей после первого касания. Ошибка одной не мешает остальным.
+  private async load() {
+    const ctx = this.ctx!;
+    const files: Record<string, string> = {
+      engine: 'engine.wav', 'hit-light': 'hit-light.mp3', 'hit-medium': 'hit-medium.mp3', 'hit-heavy': 'hit-heavy.mp3',
+      land: 'land.mp3', helmet: 'helmet.mp3', click: 'click.mp3', tick: 'tick.mp3', go: 'go.mp3', win: 'win.mp3', draw: 'draw.mp3',
+      'menu-music': 'menu-music.mp3',
+    };
+    await Promise.all(Object.entries(files).map(async ([name, file]) => {
+      try {
+        const data = await (await fetch(`./sfx/${file}`)).arrayBuffer();
+        this.buffers[name] = await ctx.decodeAudioData(data);
+      } catch { /* звука не будет, игра продолжится */ }
+    }));
+    if (this.musicMode) this.startMusic();
   }
 }
 

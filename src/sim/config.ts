@@ -69,6 +69,7 @@ export const BOT = {
   pitLookahead: 3, // радиус поиска ям: 2 в разборе, плюс половина машинки [на глаз]
   retreatDist: 8, // [разбор]
   retreatTiltDeg: 15, // [разбор]
+  jumpSpeed: 7, // с какой скорости бот прыгает через узкую яму, м/с [на глаз]
 };
 
 // Уровни сложности. Мотор — из разбора (Easy / Medium / Hard). Допуски наклона: в воздухе из разбора,
@@ -85,19 +86,20 @@ export interface BotParams {
   climbChance: number;
   hesitate: number; // доля решений «ничего не делать» — неуверенность новичка [на глаз]
   boost: boolean; // усиление мотора по скорости, как у Hard в разборе
+  retreatChance: number; // вероятность отступить от атакующего соперника [разбор: 0.5]
 }
 export const BOT_LEVELS: Record<BotLevel, BotParams> = {
   easy: {
     motor: { wheelTorque: 500, vehicleTorque: 500, vehicleMaxAngVelDeg: 40, wheelMaxAngVelDeg: 500 }, // [разбор]
-    airTiltTolDeg: 20, farTiltTolDeg: 45, nearTiltTolDeg: 25, reaction: 1, climbFrom: Infinity, climbChance: 0.3, hesitate: 0.5, boost: false,
+    airTiltTolDeg: 20, farTiltTolDeg: 45, nearTiltTolDeg: 25, reaction: 1, climbFrom: Infinity, climbChance: 0.3, hesitate: 0.5, boost: false, retreatChance: 0.5,
   },
   medium: {
     motor: { wheelTorque: 900, vehicleTorque: 1500, vehicleMaxAngVelDeg: 40, wheelMaxAngVelDeg: 1050 }, // [разбор]
-    airTiltTolDeg: 16, farTiltTolDeg: 40, nearTiltTolDeg: 70, reaction: 0.25, climbFrom: Infinity, climbChance: 1, hesitate: 0, boost: false,
+    airTiltTolDeg: 16, farTiltTolDeg: 40, nearTiltTolDeg: 70, reaction: 0.25, climbFrom: Infinity, climbChance: 1, hesitate: 0, boost: false, retreatChance: 0.5,
   },
   hard: {
     motor: { wheelTorque: 1100, vehicleTorque: 2500, vehicleMaxAngVelDeg: 40, wheelMaxAngVelDeg: 1200 }, // [разбор]
-    airTiltTolDeg: 14, farTiltTolDeg: 30, nearTiltTolDeg: 70, reaction: 0, climbFrom: 9, climbChance: 1, hesitate: 0, boost: true,
+    airTiltTolDeg: 14, farTiltTolDeg: 30, nearTiltTolDeg: 70, reaction: 0, climbFrom: 9, climbChance: 1, hesitate: 0, boost: true, retreatChance: 1,
   },
 };
 

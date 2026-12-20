@@ -46,6 +46,7 @@ export class Match {
   events: MatchEvent[] = [];
   freeze = 0; // стоп-кадр после удара по шлему, реальные секунды
   private bag: number[] = [];
+  private plays: number[] = [];
   private bot: Bot | null;
   motors: Motor[]; // мотор каждой машинки: у игрока свой, у бота — по уровню
   boosts: boolean[]; // усиление мотора по скорости (бот Сложный)
@@ -59,11 +60,12 @@ export class Match {
   }
 
   private nextArena(): Arena {
-    const arenas = buildArenas(); // строится заново: у некоторых арен случайное зеркало и наклон качелей
     if (this.bag.length === 0) {
-      this.bag = arenas.map((_, i) => i).sort(() => Math.random() - 0.5); // «мешок» без повторов [разбор]
+      this.bag = buildArenas().map((_, i) => i).sort(() => Math.random() - 0.5); // «мешок» без повторов [разбор]
     }
-    return arenas[this.bag.pop()!];
+    const i = this.bag.pop()!;
+    this.plays[i] = (this.plays[i] ?? 0) + 1;
+    return buildArenas(this.plays[i] - 1)[i]; // строится заново: у некоторых арен стороны чередуются
   }
 
   private newRound() {

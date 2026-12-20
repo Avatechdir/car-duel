@@ -10,6 +10,7 @@ export class Bot {
   private last = 0;
   private sinceDecision = 0;
   private climbs = true;
+  private nearJitter = 0; // разный от раунда к раунду допуск «на дыбах»: два одинаковых бота не бьются шлемами симметрично
   private state: State = 'attack';
   private timer = 0;
   private stuckTime = 0;
@@ -21,6 +22,7 @@ export class Bot {
 
   reset() {
     this.climbs = Math.random() < this.p.climbChance;
+    this.nearJitter = (Math.random() * 2 - 1) * 20;
     this.sinceDecision = Infinity;
     this.state = 'attack';
     this.timer = 0;
@@ -57,7 +59,7 @@ export class Bot {
     // 2. Выравнивание кузова. Газ +1 крутит кузов против часовой, -1 по часовой.
     // Вблизи соперника допуск большой: машинка встаёт на дыбы и накрывает его шлем.
     const pitAt = (x: number) => m.arena.pits.some((p) => x > p.x0 && x < p.x1);
-    const tol = !car.grounded ? this.p.airTiltTolDeg : dist < BOT.nearDist ? this.p.nearTiltTolDeg : this.p.farTiltTolDeg;
+    const tol = !car.grounded ? this.p.airTiltTolDeg : dist < BOT.nearDist ? this.p.nearTiltTolDeg + this.nearJitter : this.p.farTiltTolDeg;
     if (Math.abs(tilt) > tol) {
       const fix = tilt > 0 ? -1 : 1;
       // На земле выравнивание — это ещё и газ: у края ямы лучше не выравниваться, чем съехать в неё.
@@ -79,7 +81,8 @@ export class Bot {
       && Math.max(Math.abs(tilt), Math.abs(oppTilt)) >= BOT.retreatTiltDeg;
     if (shouldRetreat && this.state === 'attack' && !this.coinFlipped) {
       this.coinFlipped = true;
-      if (Math.random() < 0.5) {
+      // Монетка 50% [разбор]; Сложный отступает всегда: соперник с зажатым газом сам встанет на дыбы и перевернётся.
+      if (Math.random() < this.p.retreatChance) {
         this.state = 'retreat';
         this.timer = BOT.unstickTime;
       }
@@ -89,10 +92,26 @@ export class Bot {
     if (this.timer === 0) this.state = 'attack';
     const toOpp = Math.sign(oppPos.x - pos.x) || 1;
     const dir = this.state === 'retreat' || this.state === 'unstick' ? -toOpp : toOpp;
-    // 5. Перед ямой тормозим: не едем, если край ямы ближе радиуса поиска [разбор: радиус поиска ям].
+    // 5. Ямы. Узкую (jumpable) перепрыгиваем с разгона: если скорости мало — отъезжаем и разгоняемся.
+    // Яму под качелями переезжаем по балке, когда наш конец не поднят. Остальные объезжаем [разбор: радиус поиска ям].
     const vx = car.body.getLinearVelocity().x;
-    if (Math.abs(vx) > 0.5 && pitAt(pos.x + Math.sign(vx) * (BOT.pitLookahead + Math.abs(vx) * 0.4))) return -Math.sign(vx);
-    if (pitAt(pos.x + dir * BOT.pitLookahead)) return 0;
+    const pitAhead = (x: number) => m.arena.pits.find((p) => x > p.x0 && x < p.x1);
+    const saw = m.seesaws[0]?.body.getAngle() ?? 0;
+    const passable = (p: { jumpable?: boolean; seesaw?: boolean }, d: number) => {
+      if (p.seesaw) return -d * saw >= -2 * DEG; // едем вправо (d=+1) — нужен опущенный или ровный левый конец
+      if (p.jumpable) return Math.sign(vx) === d && Math.abs(vx) > BOT.jumpSpeed;
+      return false;
+    };
+    const ahead = pitAhead(pos.x + dir * BOT.pitLookahead);
+    if (ahead?.jumpable && !passable(ahead, dir) && this.state === 'attack' && dist > 3) {
+      this.state = 'unstick'; // отъехать для разгона
+      this.timer = BOT.unstickTime;
+      return -dir;
+    }
+    if (ahead && passable(ahead, dir)) return dir;
+    const brake = Math.abs(vx) > 0.5 ? pitAhead(pos.x + Math.sign(vx) * (BOT.pitLookahead + Math.abs(vx) * 0.4)) : undefined;
+    if (brake && !passable(brake, Math.sign(vx))) return -Math.sign(vx);
+    if (ahead) return 0;
     return dir;
   }
 }

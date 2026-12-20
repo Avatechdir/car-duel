@@ -10,6 +10,7 @@ class Sound {
   ctx: AudioContext | null = null;
   master!: GainNode;
   private sfx!: GainNode;
+  private engineBus!: GainNode;
   private music!: GainNode;
   private duck!: GainNode;
   private noise!: AudioBuffer;
@@ -22,12 +23,14 @@ class Sound {
   private last: Record<string, number> = {};
   volume = 0.8;
   muted = false;
+  engineOn = true;
 
   constructor() {
     try {
       const s = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}');
       if (typeof s.volume === 'number') this.volume = s.volume;
       if (typeof s.muted === 'boolean') this.muted = s.muted;
+      if (typeof s.engineOn === 'boolean') this.engineOn = s.engineOn;
     } catch { /* настройки по умолчанию */ }
   }
 
@@ -47,6 +50,8 @@ class Sound {
       this.sfx = ctx.createGain();
       this.sfx.gain.value = 2; // запас до клиппинга ~10 дБ по замеру пиков, поднимаем эффекты
       this.sfx.connect(this.master);
+      this.engineBus = ctx.createGain();
+      this.engineBus.connect(this.sfx);
       this.duck = ctx.createGain();
       this.duck.connect(this.master);
       this.music = ctx.createGain();
@@ -62,13 +67,21 @@ class Sound {
   }
 
   private applyVolume() {
-    if (this.ctx) this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume * this.volume, this.ctx.currentTime, 0.02);
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ volume: this.volume, muted: this.muted }));
+    if (this.ctx) {
+      this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume * this.volume, this.ctx.currentTime, 0.02);
+      this.engineBus.gain.setTargetAtTime(this.engineOn ? 1 : 0, this.ctx.currentTime, 0.05);
+    }
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ volume: this.volume, muted: this.muted, engineOn: this.engineOn }));
   }
 
   setVolume(v: number) {
     this.volume = Math.max(0, Math.min(1, Math.round(v * 10) / 10));
     this.muted = this.volume === 0;
+    this.applyVolume();
+  }
+
+  toggleEngine() {
+    this.engineOn = !this.engineOn;
     this.applyVolume();
   }
 
@@ -129,31 +142,43 @@ class Sound {
 
   // ---------- Игровые звуки ----------
 
-  // Мотор: два тембра (красный — пила повыше, синий — квадрат пониже). rev и throttle 0..1.
+  // Мотор: мягкий тёплый гул — синус и треугольник октавой ниже через фильтр низких частот, плюс тихий шорох.
+  // Узкий диапазон высоты; без газа почти тишина. Два тембра разнесены по высоте (красный выше примерно на кварту),
+  // чтобы два мотора вместе не давали биений. rev и throttle 0..1.
   engine(i: number, rev: number, throttle: number, on: boolean) {
     const ctx = this.ready();
     if (!ctx) return;
     let e = this.engines[i];
     if (!e) {
       const osc = ctx.createOscillator(), sub = ctx.createOscillator(), filter = ctx.createBiquadFilter(), gain = ctx.createGain();
-      osc.type = i === 0 ? 'sawtooth' : 'square';
+      osc.type = 'sine';
       sub.type = 'triangle';
       filter.type = 'lowpass';
-      filter.Q.value = 4;
+      filter.Q.value = 0.7;
       gain.gain.value = 0;
+      const subGain = ctx.createGain();
+      subGain.gain.value = 0.6;
       osc.connect(filter);
-      sub.connect(filter);
-      filter.connect(gain).connect(this.sfx);
+      sub.connect(subGain).connect(filter);
+      const hiss = ctx.createBufferSource(), hissF = ctx.createBiquadFilter(), hissG = ctx.createGain();
+      hiss.buffer = this.noise;
+      hiss.loop = true;
+      hissF.type = 'lowpass';
+      hissF.frequency.value = 400;
+      hissG.gain.value = 0.15;
+      hiss.connect(hissF).connect(hissG).connect(filter);
+      hiss.start();
+      filter.connect(gain).connect(this.engineBus);
       osc.start();
       sub.start();
       e = this.engines[i] = { osc, sub, filter, gain };
     }
-    const t = ctx.currentTime, base = i === 0 ? 62 : 48, span = i === 0 ? 150 : 120;
-    const f = base + span * rev;
-    e.osc.frequency.setTargetAtTime(f, t, 0.05);
-    e.sub.frequency.setTargetAtTime(f / 2, t, 0.05);
-    e.filter.frequency.setTargetAtTime(300 + 1800 * rev * (0.5 + 0.5 * throttle), t, 0.05);
-    e.gain.gain.setTargetAtTime(on ? 0.025 + 0.05 * throttle + 0.02 * rev : 0, t, 0.06);
+    const t = ctx.currentTime, base = i === 0 ? 92 : 69, span = i === 0 ? 0.45 : 0.45; // до +45% по высоте
+    const f = base * (1 + span * rev);
+    e.osc.frequency.setTargetAtTime(f, t, 0.15);
+    e.sub.frequency.setTargetAtTime(f / 2, t, 0.15);
+    e.filter.frequency.setTargetAtTime(350 + 450 * rev * throttle, t, 0.15);
+    e.gain.gain.setTargetAtTime(on ? 0.004 + 0.035 * throttle * (0.4 + 0.6 * rev) : 0, t, throttle > 0 ? 0.12 : 0.25);
   }
 
   silenceEngines() {
@@ -285,6 +310,10 @@ class Sound {
 
 export const sound = new Sound();
 if (import.meta.env.DEV) (window as unknown as { sound: Sound }).sound = sound; // для проверки из консоли
+
+export function engineLabel(): string {
+  return sound.engineOn ? 'Мотор: вкл.' : 'Мотор: выкл.';
+}
 
 export function soundLabel(): string {
   return sound.muted ? 'Звук выкл.' : `Звук ${Math.round(sound.volume * 100)}%`;

@@ -1,7 +1,7 @@
 import * as Phaser from 'phaser';
 import { GameScene } from './GameScene';
 import type { BotLevel } from '../sim/config';
-import { sound, soundLabel } from './audio';
+import { engineLabel, sound, soundLabel } from './audio';
 
 class MenuScene extends Phaser.Scene {
   private pickLevel = false;
@@ -42,7 +42,8 @@ class MenuScene extends Phaser.Scene {
         button(y + 3 * (bh + gap), 'Назад', 0x3a4256, () => { this.pickLevel = false; draw(); });
         y += 4 * (bh + gap);
       }
-      // Звук: − / вкл-выкл / +
+      // Звук: − / вкл-выкл / +, мотор отдельно. На экране выбора сложности не показываем — не влезает на телефоне.
+      if (!this.pickLevel) {
       const sw = Math.min(200, W * 0.4), sb = bh;
       const sbtn = (x: number, w: number, label: string, act: () => void) => {
         const r = this.add.rectangle(x, y, w, sb, 0x3a4256).setInteractive({ useHandCursor: true });
@@ -53,6 +54,9 @@ class MenuScene extends Phaser.Scene {
       sbtn(W / 2, sw, soundLabel(), () => sound.toggleMute());
       sbtn(W / 2 + sw / 2 + sb / 2 + 8, sb, '+', () => sound.setVolume(sound.volume + 0.1));
       y += sb + gap;
+      sbtn(W / 2, sw, engineLabel(), () => sound.toggleEngine());
+      y += sb + gap;
+      }
       if (y + 40 * k < H) this.add.text(W / 2, y + 4, 'Красный: A / D · Синий: ← / →\nНа телефоне: кнопки ‹ › у краёв экрана',
         { fontFamily: 'system-ui', fontSize: font(16), color: '#9aa4b2', align: 'center' }).setOrigin(0.5, 0);
     };

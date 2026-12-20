@@ -5,7 +5,7 @@ import { Match, Mode } from '../sim/match';
 import { BotLevel, RULES } from '../sim/config';
 import { drawArena, drawBackground, drawCarBody, drawCarShadow, drawHelmet, drawSeesaw, drawWater, drawWheel, TEAM } from './art';
 import { Effects } from './effects';
-import { sound, soundLabel } from './audio';
+import { engineLabel, sound, soundLabel } from './audio';
 
 const TEAM_NAME = ['Красный', 'Синий'];
 
@@ -301,6 +301,7 @@ export class GameScene extends Phaser.Scene {
       this.uiButtons.push({ x: W / 2 - sw / 2 - small - 8, y: sy, w: small, h: bh, label: '−', action: () => sound.setVolume(sound.volume - 0.1) });
       this.uiButtons.push({ x: W / 2 - sw / 2, y: sy, w: sw, h: bh, label: soundLabel(), action: () => sound.toggleMute() });
       this.uiButtons.push({ x: W / 2 + sw / 2 + 8, y: sy, w: small, h: bh, label: '+', action: () => sound.setVolume(sound.volume + 0.1) });
+      this.uiButtons.push({ x: W / 2 - sw / 2, y: sy + bh + 10, w: sw, h: bh, label: engineLabel(), action: () => sound.toggleEngine() });
     } else if (!portrait) {
       this.uiButtons.push({ x: W - 56, y: 8, w: 48, h: 48, label: 'II', action: () => (this.paused = true) });
     }

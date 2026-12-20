@@ -2,6 +2,8 @@ import * as Phaser from 'phaser';
 import { GameScene } from './GameScene';
 import type { BotLevel } from '../sim/config';
 import { buildArenas } from '../sim/arenas';
+import { CAR_IDS, CARS, type CarId } from '../sim/cars';
+import { preloadCars, previewKey } from './carSprites';
 import { engineLabel, sound, soundLabel } from './audio';
 
 // Событие Chrome «можно установить»: сохраняем и показываем свою кнопку в меню.
@@ -20,6 +22,10 @@ window.addEventListener('appinstalled', () => {
 
 // Арена для проверки: выбирается в меню, null — все по очереди.
 let chosenArena: string | null = null;
+// Машинки игроков (выбираются перед матчем); бот берёт случайную.
+const chosenCars: [CarId, CarId] = ['zhuk', 'zhuk'];
+// Что запустить после выбора машинки.
+let pending: { mode: 'pvp' | 'bot'; level?: BotLevel } | null = null;
 
 class MenuScene extends Phaser.Scene {
   private pickLevel = false;
@@ -29,9 +35,14 @@ class MenuScene extends Phaser.Scene {
     super('menu');
   }
 
+  preload() {
+    preloadCars(this);
+  }
+
   create() {
     this.pickLevel = false;
     this.pickArena = false;
+    pending = null;
     sound.setMusic('menu');
     const draw = () => {
       this.children.removeAll(true);
@@ -39,7 +50,7 @@ class MenuScene extends Phaser.Scene {
       const k = Math.min(1, H / 640, W / 480); // на маленьком экране всё мельче
       const font = (px: number) => `${Math.round(px * k)}px`;
       this.add.rectangle(0, 0, W, H, 0x1d2430).setOrigin(0);
-      this.add.text(W / 2, H * 0.14, 'Car Duel', { fontFamily: 'system-ui', fontSize: font(56), fontStyle: 'bold', color: '#fff' }).setOrigin(0.5);
+      if (!pending || H > 520) this.add.text(W / 2, H * 0.14, 'Car Duel', { fontFamily: 'system-ui', fontSize: font(56), fontStyle: 'bold', color: '#fff' }).setOrigin(0.5);
       const bw = Math.min(420, W - 40), bh = Math.round(64 * k), gap = Math.round(14 * k);
       const button = (y: number, label: string, color: number, go: () => void) => {
         const r = this.add.rectangle(W / 2, y, bw, bh, color).setInteractive({ useHandCursor: true });
@@ -51,6 +62,33 @@ class MenuScene extends Phaser.Scene {
         });
       };
       let y = H * 0.32;
+      if (pending) {
+        // Выбор машинки: у каждого игрока ряд из пяти; против бота — только у игрока, бот получает случайную.
+        const rows = pending.mode === 'pvp' ? 2 : 1;
+        const cw = Math.min(150, (W - 40) / 5 - 8), chh = Math.round(Math.min(cw * 0.62, H * 0.19));
+        const rowY = (r: number) => H * 0.26 + 18 * k + r * (chh + 40 * k);
+        for (let r = 0; r < rows; r++) {
+          const who = pending.mode === 'pvp' ? (r === 0 ? 'Красный' : 'Синий') : 'Ваша машинка';
+          this.add.text(W / 2, rowY(r) - chh / 2 - 14 * k, who, { fontFamily: 'system-ui', fontSize: font(18), color: r === 0 ? '#ff8a8c' : '#8fbcff' }).setOrigin(0.5);
+          CAR_IDS.forEach((id, i) => {
+            const cx = W / 2 + (i - 2) * (cw + 8), cy = rowY(r), on = chosenCars[r] === id;
+            const card = this.add.rectangle(cx, cy, cw, chh, on ? 0x3e8ef7 : 0x2a3242).setStrokeStyle(on ? 3 : 1, on ? 0xffffff : 0x3a4256).setInteractive({ useHandCursor: true });
+            const im = this.add.image(cx, cy - 6 * k, previewKey(id, r));
+            im.setScale(Math.min((cw - 10) / im.width, (chh - 26 * k) / im.height));
+            this.add.text(cx, cy + chh / 2 - 12 * k, CARS[id].name, { fontFamily: 'system-ui', fontSize: font(14), color: '#fff' }).setOrigin(0.5);
+            card.on('pointerup', () => { sound.unlock(); sound.click(); chosenCars[r] = id; draw(); });
+          });
+        }
+        const by = rowY(rows - 1) + chh / 2 + 24 * k + bh / 2;
+        button(by, 'Старт', 0x2f9e6b, () => {
+          const p = pending!;
+          pending = null;
+          const bot = CAR_IDS[Math.floor(Math.random() * CAR_IDS.length)];
+          this.scene.start('game', { mode: p.mode, level: p.level, arena: chosenArena, cars: p.mode === 'pvp' ? [...chosenCars] : [chosenCars[0], bot] });
+        });
+        button(by + bh + gap, 'Назад', 0x3a4256, () => { pending = null; draw(); });
+        return;
+      }
       if (this.pickArena) {
         // Сетка арен: «Все» и каждая по имени. Новые (по идеям Crash IT) помечены звёздочкой.
         const arenas = buildArenas();
@@ -67,14 +105,14 @@ class MenuScene extends Phaser.Scene {
         return;
       }
       if (!this.pickLevel) {
-        button(y, 'Вдвоём на одном экране', 0xe5484d, () => this.scene.start('game', { mode: 'pvp', arena: chosenArena }));
+        button(y, 'Вдвоём на одном экране', 0xe5484d, () => { pending = { mode: 'pvp' }; draw(); });
         button(y + bh + gap, 'Против бота', 0x3e8ef7, () => { this.pickLevel = true; draw(); });
         button(y + 2 * (bh + gap), `Арена: ${chosenArena ?? 'все'}`, 0x5b4b8a, () => { this.pickArena = true; draw(); });
         y += 3 * (bh + gap);
       } else {
         this.add.text(W / 2, y - bh * 0.75, 'Сложность бота', { fontFamily: 'system-ui', fontSize: font(22), color: '#9aa4b2' }).setOrigin(0.5);
         const levels: [string, BotLevel, number][] = [['Лёгкий', 'easy', 0x2f9e6b], ['Средний', 'medium', 0x3e8ef7], ['Сложный', 'hard', 0xb0413e]];
-        levels.forEach(([label, level, color], i) => button(y + i * (bh + gap), label, color, () => this.scene.start('game', { mode: 'bot', level, arena: chosenArena })));
+        levels.forEach(([label, level, color], i) => button(y + i * (bh + gap), label, color, () => { pending = { mode: 'bot', level }; this.pickLevel = false; draw(); }));
         button(y + 3 * (bh + gap), 'Назад', 0x3a4256, () => { this.pickLevel = false; draw(); });
         y += 4 * (bh + gap);
       }

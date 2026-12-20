@@ -3,7 +3,8 @@ import { Body, Chain, Contact, Polygon, RevoluteJoint, Vec2, World } from 'planc
 import { Arena, buildArenas, SEESAW } from './arenas';
 import { Bot } from './bot';
 import { Car, PartState, Tag } from './car';
-import { BotLevel, CAR, Motor, PLAYER_MOTOR, RULES, WORLD } from './config';
+import { CARS, type CarId } from './cars';
+import { BotLevel, Motor, PLAYER_MOTOR, RULES, WORLD } from './config';
 
 export type Mode = 'pvp' | 'bot';
 export type Phase = 'countdown' | 'play' | 'slowmo' | 'fade' | 'matchover';
@@ -52,7 +53,7 @@ export class Match {
   boosts: boolean[]; // усиление мотора по скорости (бот Сложный)
   private pendingDeaths: { car: number; reason: RoundResult['reason']; depth?: number }[] = [];
 
-  constructor(readonly mode: Mode, readonly level: BotLevel = 'medium', readonly onlyArena: string | null = null) {
+  constructor(readonly mode: Mode, readonly level: BotLevel = 'medium', readonly onlyArena: string | null = null, readonly carIds: [CarId, CarId] = ['zhuk', 'zhuk']) {
     this.bot = mode === 'bot' ? new Bot(level) : null;
     this.motors = [PLAYER_MOTOR, this.bot ? this.bot.p.motor : PLAYER_MOTOR];
     this.boosts = [false, !!this.bot?.p.boost];
@@ -89,7 +90,13 @@ export class Match {
       return { body: b };
     });
     const [a, b] = this.arena.spawns;
-    this.cars = [new Car(this.world, 0, a.x, a.y, 1), new Car(this.world, 1, b.x, b.y, -1)];
+    // Машинки разного размера: старт поднимаем так, чтобы колёса не оказались в земле.
+    const bottom = (id: CarId) => CARS[id].axleY - CARS[id].wheelR; // низ колёс относительно центра кузова
+    const lift = (id: CarId) => Math.max(0, bottom('zhuk') - bottom(id));
+    this.cars = [
+      new Car(this.world, 0, a.x, a.y + lift(this.carIds[0]), 1, CARS[this.carIds[0]]),
+      new Car(this.world, 1, b.x, b.y + lift(this.carIds[1]), -1, CARS[this.carIds[1]]),
+    ];
     this.world.on('begin-contact', (c: Contact) => this.onContact(c));
     this.waterY = this.arena.floorY - RULES.waterStartBelowFloor;
     this.roundTime = 0;
@@ -188,9 +195,9 @@ export class Match {
     const v = this.arena.view;
     for (const car of this.cars) {
       const p = car.head.getPosition();
-      const depth = this.waterY - (p.y - CAR.headH / 2);
+      const depth = this.waterY - (p.y - car.spec.headH / 2);
       if (depth > 0) this.pendingDeaths.push({ car: car.id, reason: 'вода', depth });
-      const m = CAR.headW;
+      const m = car.spec.headW;
       if (p.x < v.x0 - m || p.x > v.x1 + m || p.y < v.y0 - m || p.y > v.y1 + m) this.pendingDeaths.push({ car: car.id, reason: 'за экраном' });
     }
     this.resolveDeaths();

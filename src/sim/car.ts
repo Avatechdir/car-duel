@@ -1,6 +1,7 @@
 // Машинка: кузов, два колеса на пружинах, голова на шарнире. Без отрисовки.
 import { Body, Box, Circle, Polygon, RevoluteJoint, Vec2, WheelJoint, World } from 'planck';
 import { CAR, DECEL_FACTOR, DEG, IDLE_ANGULAR_DAMPING, Motor } from './config';
+import { CARS, type CarSpec } from './cars';
 
 export type PartKind = 'body' | 'wheel' | 'head';
 export interface Tag {
@@ -14,12 +15,12 @@ export interface PartState {
   a: number;
 }
 
-// Форма шлема: скруглённый восьмиугольник в габарите headW × headH (форма [на глаз]).
-export function helmetPoints(): { x: number; y: number }[] {
-  const w = CAR.headW / 2, h = CAR.headH / 2, c = 0.12;
+// Форма шлема: скруглённый восьмиугольник в габарите w × h (форма [на глаз]).
+export function helmetPoints(w = CAR.headW, h = CAR.headH): { x: number; y: number }[] {
+  const hw = w / 2, hh = h / 2, c = 0.12;
   return [
-    { x: -w + c, y: -h }, { x: w - c, y: -h }, { x: w, y: -h + c }, { x: w, y: h - c },
-    { x: w - c, y: h }, { x: -w + c, y: h }, { x: -w, y: h - c }, { x: -w, y: -h + c },
+    { x: -hw + c, y: -hh }, { x: hw - c, y: -hh }, { x: hw, y: -hh + c }, { x: hw, y: hh - c },
+    { x: hw - c, y: hh }, { x: -hw + c, y: hh }, { x: -hw, y: hh - c }, { x: -hw, y: -hh + c },
   ];
 }
 
@@ -36,37 +37,38 @@ export class Car {
   readonly head: Body;
   grounded = false;
 
-  constructor(world: World, readonly id: number, x: number, y: number, readonly facing: 1 | -1) {
-    const f = facing;
+  constructor(world: World, readonly id: number, x: number, y: number, readonly facing: 1 | -1, readonly spec: CarSpec = CARS.zhuk) {
+    const f = facing, c = spec;
     const tag = (kind: Tag['kind']): Tag => ({ kind, car: id });
 
     this.body = world.createBody({ type: 'dynamic', position: Vec2(x, y), angularDamping: CAR.bodyAngularDamping });
-    this.body.createFixture({ shape: new Box(CAR.bodyW / 2, CAR.bodyH / 2), density: 1, friction: 0.4, userData: tag('car') });
+    this.body.createFixture({ shape: new Box(c.bodyW / 2, c.bodyH / 2), density: 1, friction: 0.4, userData: tag('car') });
+    // Туловище гонщика под шлемом — часть кузова (на спрайте это сиденье и гонщик).
+    const torsoTop = c.neckY, torsoBot = c.bodyH / 2 - 0.05;
     this.body.createFixture({
-      shape: new Box(CAR.torsoW / 2, CAR.torsoH / 2, Vec2(CAR.headX * f, CAR.bodyH / 2 + CAR.torsoH / 2 - 0.05), 0),
+      shape: new Box(c.headW * 0.35, (torsoTop - torsoBot) / 2, Vec2(c.headX * f, (torsoTop + torsoBot) / 2), 0),
       density: 1, friction: 0.4, userData: tag('car'),
     });
-    setMass(this.body, CAR.bodyMass);
+    setMass(this.body, c.bodyMass);
 
     const mkWheel = (lx: number, mass: number) => {
-      const w = world.createBody({ type: 'dynamic', position: Vec2(x + lx, y + CAR.axleY), angularDamping: 0.05 });
-      w.createFixture({ shape: new Circle(CAR.wheelRadius), density: 1, friction: CAR.wheelFriction, userData: tag('car') });
+      const w = world.createBody({ type: 'dynamic', position: Vec2(x + lx, y + c.axleY), angularDamping: 0.05 });
+      w.createFixture({ shape: new Circle(c.wheelR), density: 1, friction: CAR.wheelFriction, userData: tag('car') });
       setMass(w, mass);
       world.createJoint(new WheelJoint(
-        { enableMotor: false, frequencyHz: CAR.suspensionHz, dampingRatio: CAR.suspensionDamping },
+        { enableMotor: false, frequencyHz: c.suspHz, dampingRatio: c.suspDamping },
         this.body, w, w.getPosition(), Vec2(0, 1),
       ));
       return w;
     };
-    const half = CAR.wheelBase / 2;
-    this.wheels = [mkWheel(-half * f, CAR.rearWheelMass), mkWheel(half * f, CAR.frontWheelMass)];
+    this.wheels = [mkWheel(c.wheelX[0] * f, c.wheelMass[0]), mkWheel(c.wheelX[1] * f, c.wheelMass[1])];
 
-    this.head = world.createBody({ type: 'dynamic', position: Vec2(x + CAR.headX * f, y + CAR.headY), gravityScale: CAR.headGravityScale });
-    this.head.createFixture({ shape: new Polygon(helmetPoints().map((p) => Vec2(p.x, p.y))), density: 1, friction: 0.4, userData: tag('head') });
+    this.head = world.createBody({ type: 'dynamic', position: Vec2(x + c.headX * f, y + c.headY), gravityScale: CAR.headGravityScale });
+    this.head.createFixture({ shape: new Polygon(helmetPoints(c.headW, c.headH).map((p) => Vec2(p.x, p.y))), density: 1, friction: 0.4, userData: tag('head') });
     setMass(this.head, CAR.headMass);
     world.createJoint(new RevoluteJoint(
       { enableLimit: true, lowerAngle: -CAR.headLimit, upperAngle: CAR.headLimit },
-      this.body, this.head, Vec2(x + CAR.headX * f, y + CAR.neckY),
+      this.body, this.head, Vec2(x + c.headX * f, y + c.neckY),
     ));
   }
 
@@ -82,7 +84,9 @@ export class Car {
   }
 
   // Один шаг мотора. dir: -1, 0, +1. Логика повторяет разбор, раздел 3.
-  drive(dir: number, m: Motor, dt: number) {
+  drive(dir: number, motor: Motor, dt: number) {
+    // Характер машинки: множители силы колёс и вращения кузова.
+    const m: Motor = { ...motor, wheelTorque: motor.wheelTorque * this.spec.wheelTorqueK, vehicleTorque: motor.vehicleTorque * this.spec.vehicleTorqueK };
     this.grounded = this.wheels.some((w) => this.wheelOnGround(w));
     const maxW = m.wheelMaxAngVelDeg * DEG;
     const clamp = (w: Body) => w.setAngularVelocity(Math.max(-maxW, Math.min(maxW, w.getAngularVelocity())));

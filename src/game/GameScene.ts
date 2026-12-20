@@ -3,8 +3,10 @@ import * as Phaser from 'phaser';
 import type { PartState } from '../sim/car';
 import { Match, Mode } from '../sim/match';
 import { BotLevel, RULES } from '../sim/config';
-import { drawArena, drawBackground, drawCarBody, drawCarShadow, drawHelmet, drawSeesaw, drawDrum, drawWater, drawWheel, TEAM } from './art';
+import { drawArena, drawBackground, drawSeesaw, drawDrum, drawWater, TEAM } from './art';
 import { Effects } from './effects';
+import { CarSprite } from './carSprites';
+import type { CarId } from '../sim/cars';
 import { engineLabel, sound, soundLabel } from './audio';
 
 const TEAM_NAME = ['Красный', 'Синий'];
@@ -34,6 +36,8 @@ export class GameScene extends Phaser.Scene {
   private buttons: Btn[] = [];
   private pressed = new Set<Btn>();
   private fx = new Effects();
+  private gTop!: Phaser.GameObjects.Graphics;
+  private carSprites: CarSprite[] = [];
   private safe = { top: 0, right: 0, bottom: 0, left: 0 };
   private paused = false;
   private uiButtons: UiBtn[] = [];
@@ -47,14 +51,17 @@ export class GameScene extends Phaser.Scene {
 
   private onlyArena: string | null = null;
 
-  init(data: { mode: Mode; level?: BotLevel; arena?: string | null }) {
+  private carIds: [CarId, CarId] = ['zhuk', 'zhuk'];
+
+  init(data: { mode: Mode; level?: BotLevel; arena?: string | null; cars?: [CarId, CarId] }) {
     this.mode = data.mode;
+    this.carIds = data.cars ?? ['zhuk', 'zhuk'];
     this.level = data.level ?? 'medium';
     this.onlyArena = data.arena ?? null;
   }
 
   create() {
-    this.match = new Match(this.mode, this.level, this.onlyArena);
+    this.match = new Match(this.mode, this.level, this.onlyArena, this.carIds);
     this.fx = new Effects();
     this.lastCount = -1;
     this.resultSounded = false;
@@ -69,6 +76,8 @@ export class GameScene extends Phaser.Scene {
     this.paused = false;
     if (import.meta.env.DEV) (window as unknown as { match: Match }).match = this.match; // для отладки из консоли
     this.g = this.add.graphics();
+    this.gTop = this.add.graphics().setDepth(8);
+    this.carSprites = this.match.carIds.map((id, i) => new CarSprite(this, id, i, i === 0 ? 1 : -1, 5));
     this.ui = this.add.graphics().setDepth(10);
     const font = { fontFamily: 'system-ui, sans-serif', color: '#ffffff' };
     this.scoreText = this.add.text(0, 0, '', { ...font, fontSize: '34px', fontStyle: 'bold', stroke: '#000', strokeThickness: 5 }).setOrigin(0.5, 0).setDepth(20);
@@ -186,7 +195,7 @@ export class GameScene extends Phaser.Scene {
   update(_t: number, deltaMs: number) {
     const m = this.match;
     if (m.phase === 'matchover' && (this.keys.SPACE.isDown || this.keys.ENTER.isDown) && m.phaseTime > 0.8) {
-      this.scene.restart({ mode: this.mode, level: this.level, arena: this.onlyArena });
+      this.scene.restart({ mode: this.mode, level: this.level, arena: this.onlyArena, cars: this.carIds });
       return;
     }
     const dt = Math.min(deltaMs / 1000, 0.1);
@@ -238,37 +247,20 @@ export class GameScene extends Phaser.Scene {
       return parts.map((cur, pi) => lerpPart(prev[pi] ?? cur, cur, a));
     });
     this.fx.drawBack(g, tx, s);
-    // Сплющивание при ударе: рисунок машинки масштабируется вокруг центра кузова, физика не меняется.
-    const carTx = cars.map((parts, ci) => {
-      const body = parts.find((p) => p.kind === 'body')!;
-      const { sx, sy } = this.fx.squashScale(ci);
-      if (sx === 1 && sy === 1) return tx;
-      const c = Math.cos(body.a), si = Math.sin(body.a);
-      return (p: P) => {
-        const dx = p.x - body.x, dy = p.y - body.y;
-        const lx = (dx * c + dy * si) * sx, ly = (-dx * si + dy * c) * sy;
-        return tx({ x: body.x + lx * c - ly * si, y: body.y + lx * si + ly * c });
-      };
-    });
-    cars.forEach((parts, ci) => drawCarShadow(g, carTx[ci], parts, m.cars[ci].facing));
-    cars.forEach((parts, ci) => {
-      const f = m.cars[ci].facing, t2 = carTx[ci];
-      const by = (k: string) => parts.filter((p) => p.kind === k);
-      by('body').forEach((p) => drawCarBody(g, t2, ci, p, f));
-      by('wheel').forEach((p) => drawWheel(g, t2, p));
-      by('head').forEach((p) => drawHelmet(g, t2, ci, p, f));
-    });
-
-    this.fx.drawFront(g, tx, s);
+    // Машинки — спрайты поверх арены; эффекты и затемнение — на верхнем слое gTop.
+    cars.forEach((parts, ci) => this.carSprites[ci]?.update(parts, tx, s, this.fx.squashScale(ci)));
+    const top = this.gTop;
+    top.clear();
+    this.fx.drawFront(top, tx, s);
     for (const c of this.fx.crosses) {
       const head = cars[c.car].find((p) => p.kind === 'head');
-      if (head) this.fx.drawCross(g, tx, s, head, c.age);
+      if (head) this.fx.drawCross(top, tx, s, head, c.age);
     }
-    this.fx.drawFlash(g, W, H);
+    this.fx.drawFlash(top, W, H);
 
     // Затемнение между раундами.
-    if (m.phase === 'fade') g.fillStyle(0x000000, Math.min(1, m.phaseTime / RULES.fade)).fillRect(0, 0, W, H);
-    if (m.phase === 'matchover') g.fillStyle(0x000000, 0.6).fillRect(0, 0, W, H);
+    if (m.phase === 'fade') top.fillStyle(0x000000, Math.min(1, m.phaseTime / RULES.fade)).fillRect(0, 0, W, H);
+    if (m.phase === 'matchover') top.fillStyle(0x000000, 0.6).fillRect(0, 0, W, H);
   }
 
   private drawHud() {
@@ -299,7 +291,7 @@ export class GameScene extends Phaser.Scene {
     this.centerText.setPosition(W / 2, m.phase === 'matchover' || this.paused ? H * 0.36 : H / 2).setText(msg).setFontSize(portrait ? 30 : big);
 
     // Кнопки интерфейса: пауза в углу, на паузе и после партии «Ещё раз» / «Продолжить» и «Меню».
-    const restart = () => this.scene.restart({ mode: this.mode, level: this.level, arena: this.onlyArena });
+    const restart = () => this.scene.restart({ mode: this.mode, level: this.level, arena: this.onlyArena, cars: this.carIds });
     const menu = () => this.scene.start('menu');
     const bw = Math.min(240, W * 0.4), bh = Math.max(48, Math.min(64, H * 0.12));
     this.uiButtons = [];

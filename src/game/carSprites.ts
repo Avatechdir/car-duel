@@ -30,6 +30,9 @@ export function preloadCars(scene: Phaser.Scene) {
     const files = ['body-p1', 'body-p2', 'head-p1', 'head-p2', 'wheel-p1', 'wheel-p2', 'arm', 'preview-p1', 'preview-p2',
       ...PAINTS.flatMap((p) => [`livery-${p.id}-p1`, `livery-${p.id}-p2`])];
     if (P[id].shock) files.push('shock');
+    // Номер в кружке: у отражённой машинки цифра в *-m.svg отражена заранее, чтобы читалась не зеркально.
+    files.push('livery-stripes-p1-m', 'livery-stripes-p2-m');
+    if (id === 'zhuk') files.push('preview-p1-m', 'preview-p2-m'); // у остальных в превью номера нет
     for (const f of files) scene.load.svg(key(id, f), `./cars/${id}/${f}.svg`, { scale: SCALE });
     // Исходный текст кузова — для перекраски в купленный цвет (bodyTexture).
     for (const pl of ['p1', 'p2']) scene.load.text(key(id, `body-${pl}-src`), `./cars/${id}/body-${pl}.svg`);
@@ -50,8 +53,10 @@ export function loadBodyColor(scene: Phaser.Scene, id: CarId, player: number, co
   scene.load.svg(k, url, { scale: SCALE });
 }
 
-export function previewKey(id: CarId, player: number) {
-  return key(id, `preview-p${player + 1}`);
+// flipped — превью будет отражено (setFlipX): берём вариант с заранее отражённым номером, если он есть.
+export function previewKey(id: CarId, player: number, flipped = false) {
+  const k = key(id, `preview-p${player + 1}`);
+  return flipped && id === 'zhuk' ? `${k}-m` : k;
 }
 
 const rot = (p: V, a: number): V => ({ x: p.x * Math.cos(a) - p.y * Math.sin(a), y: p.x * Math.sin(a) + p.y * Math.cos(a) });
@@ -69,7 +74,8 @@ export class CarSprite {
     this.p = P[id];
     const pl = `p${player + 1}`;
     const img = (k: string, info: PartInfo, d: number) => {
-      const im = scene.add.image(0, 0, key(id, k)).setDepth(depth + d);
+      const mk = key(id, `${k}-m`);
+      const im = scene.add.image(0, 0, facing < 0 && scene.textures.exists(mk) ? mk : key(id, k)).setDepth(depth + d);
       // У отражённой (синей) машинки точка привязки зеркалится по x.
       im.setOrigin(facing > 0 ? info.anchor[0] : 1 - info.anchor[0], info.anchor[1]).setFlipX(facing < 0);
       return im;

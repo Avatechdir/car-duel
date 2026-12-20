@@ -100,7 +100,7 @@ class MenuScene extends Phaser.Scene {
           const open = ladderHooks().isUnlocked(i);
           const cx = W / 2 + ((i % cols) - 0.5) * (cw + 10), cy = H * 0.17 + ch / 2 + Math.floor(i / cols) * (ch + 8);
           const card = this.add.rectangle(cx, cy, cw, ch, open ? 0x2a3242 : 0x1f2531).setStrokeStyle(1, 0x3a4256).setInteractive({ useHandCursor: open });
-          const im = this.add.image(cx - cw / 2 + ch * 0.9, cy, previewKey(r.car, 1)).setFlipX(true).setAlpha(open ? 1 : 0.3);
+          const im = this.add.image(cx - cw / 2 + ch * 0.9, cy, previewKey(r.car, 1, true)).setFlipX(true).setAlpha(open ? 1 : 0.3);
           im.setScale((ch - 8) / im.height);
           const note = ladderHooks().note?.(r, i);
           this.add.text(cx - cw / 2 + ch * 1.9, cy - (note ? 9 : 0) * k, `${i + 1}. ${r.name}${open ? '' : ' 🔒'}`, { fontFamily: 'system-ui', fontSize: font(18), color: open ? '#fff' : '#6b7280' }).setOrigin(0, 0.5);
@@ -114,7 +114,7 @@ class MenuScene extends Phaser.Scene {
         // Карточка соперника: машинка, имя, фраза, характер.
         const r = RACERS.find((x) => x.id === ladderView)!;
         const i = RACERS.indexOf(r);
-        const im = this.add.image(W / 2, H * 0.3, previewKey(r.car, 1)).setFlipX(true);
+        const im = this.add.image(W / 2, H * 0.3, previewKey(r.car, 1, true)).setFlipX(true);
         im.setScale(Math.min((W * 0.5) / im.width, (H * 0.28) / im.height));
         this.add.text(W / 2, H * 0.5, `${i + 1}. ${r.name}`, { fontFamily: 'system-ui', fontSize: font(32), fontStyle: 'bold', color: '#fff' }).setOrigin(0.5);
         this.add.text(W / 2, H * 0.5 + 34 * k, `«${r.phrase}»`, { fontFamily: 'system-ui', fontSize: font(18), fontStyle: 'italic', color: '#cbd5e1' }).setOrigin(0.5);

@@ -49,10 +49,11 @@ export const CARS: Record<CarId, CarSpec> = {
     suspHz: 5, suspDamping: 0.7, wheelTorqueK: 0.95, vehicleTorqueK: 0.9, livery: 'fire',
   },
   blokha: {
-    // «Мягкие пружины» — 5 Гц [на глаз].
-    id: 'blokha', name: 'Блоха', bodyW: 2.2, bodyH: 0.7, bodyMass: 0.7, wheelR: 0.62, wheelX: [-0.8, 0.8], axleY: -0.5,
-    wheelMass: [0.7, 1.0], headW: 0.76, headH: 0.68, headX: -0.3, headY: 0.75, neckY: 0.33,
-    suspHz: 5, suspDamping: 0.7, wheelTorqueK: 0.8, vehicleTorqueK: 0.55, livery: 'bolt',
+    // «Мягкие пружины» — 6 Гц. Чтобы не кувыркалась от газа: база шире (1.8 вместо 1.6), колёса тяжелее —
+    // центр масс ниже; кузов 0.8. Переворот с места 1.4 с (как у Жука), вращение в воздухе ~350°/с, вёрткость — в разгоне (13 м/с) [подобрано прогоном].
+    id: 'blokha', name: 'Блоха', bodyW: 2.2, bodyH: 0.7, bodyMass: 0.8, wheelR: 0.62, wheelX: [-0.9, 0.9], axleY: -0.5,
+    wheelMass: [0.9, 1.2], headW: 0.76, headH: 0.68, headX: -0.3, headY: 0.75, neckY: 0.33,
+    suspHz: 6, suspDamping: 0.85, wheelTorqueK: 1.1, vehicleTorqueK: 0.55, livery: 'bolt',
   },
 };
 

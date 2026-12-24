@@ -2,7 +2,7 @@ name: Публикация на GitHub Pages
 
 on:
   push:
-    branches: [main]
+    branches: [main, preview]
   workflow_dispatch:
 
 permissions:
@@ -19,12 +19,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main # сайт всегда из main, даже когда запуск от ветки preview
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
       - run: npm ci
       - run: npm run build
+      # Пробная сборка для игры до выкладки: ветка preview (если есть) — на /car-duel/preview/.
+      - name: Пробная сборка
+        run: |
+          if git ls-remote --exit-code --heads origin preview; then
+            git fetch --depth 1 origin preview
+            git worktree add ../pv FETCH_HEAD
+            (cd ../pv && npm ci && npm run build)
+            cp -r ../pv/dist dist/preview
+          fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

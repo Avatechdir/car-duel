@@ -3,7 +3,7 @@
 import { BOT, BOT_LEVELS, BOT_PRO, BotLevel, BotParams, DEG } from './config';
 import type { Match } from './match';
 import type { Temper } from './racers';
-import { CLIMB, ClimbRoute } from './climbRoutes';
+import { CLIMB, ClimbInfo, ClimbRoute } from './climbRoutes';
 
 type State = 'attack' | 'retreat' | 'unstick' | 'safe' | 'windup';
 
@@ -98,9 +98,14 @@ export class Bot {
     // 3. Высота: перед водой (Сложный — заранее) уходим на ближайшее безопасное место, если оно выше нас, и стоим там.
     const climbNow = m.waterRising || m.roundTime > this.p.climbFrom;
     // На аренах со вторым уровнем — по пути наверх: когда соперник наверху, к воде или если наверху наше место (Царь).
-    const info = CLIMB[m.arena.name + (m.arena.variant ? '#' + m.arena.variant : '')];
+    // У арены с двумя полками (Восьмёрка) второй путь записан под ключом «@L» — выбираем полку соперника, иначе ближнюю.
+    const key = m.arena.name + (m.arena.variant ? '#' + m.arena.variant : '');
+    const infos = [CLIMB[key], CLIMB[key + '@L']].filter(Boolean);
+    const onT = (t: ClimbInfo['target'], p: { x: number; y: number }) => p.x > t.x0 && p.x < t.x1 && p.y > t.y - 0.4;
+    const mid = (t: ClimbInfo['target']) => Math.abs((t.x0 + t.x1) / 2 - pos.x);
+    const info = infos.find((i) => onT(i.target, oppPos)) ?? infos.sort((a, b) => mid(a.target) - mid(b.target))[0];
     if (info) {
-      const t = info.target, on = (p: { x: number; y: number }) => p.x > t.x0 && p.x < t.x1 && p.y > t.y - 0.4;
+      const on = (p: { x: number; y: number }) => infos.some((i) => onT(i.target, p));
       const routes = info.routes[car.spec.id];
       if (!on(pos) && routes?.length && this.climbCool <= 0 && (on(oppPos) || (this.climbs && climbNow) || this.temper === 'king')) {
         const r = routes.reduce((a, b) => (Math.abs(a.xs - pos.x) < Math.abs(b.xs - pos.x) ? a : b));

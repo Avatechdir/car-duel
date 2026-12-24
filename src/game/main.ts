@@ -6,7 +6,7 @@ import { CAR_IDS, CARS, type CarId } from '../sim/cars';
 import { preloadCars, previewKey } from './carSprites';
 import { ladderHooks, RACERS, setLadderHooks } from './ladder';
 import type { Temper } from '../sim/racers';
-import { engineLabel, sound, soundLabel } from './audio';
+import { engineLabel, sound, soundLabel , MUSIC } from './audio';
 import { account, coinsText, ladderPrize, TROPHY_IDS } from './account';
 import { closeAccount, onOverlayChange, openAccount } from './account-ui';
 import { openShop } from './shop-ui';
@@ -191,7 +191,7 @@ class MenuScene extends Phaser.Scene {
       // «Против компьютера» — это лестница гонщиков: закрытые с замком, побеждённых можно вызвать снова.
       // Кнопки — в нижней трети, над водой: на широком экране три в ряд, на узком столбиком.
       const wide = W > H;
-      const rows = (wide ? 1 : 3) + 1 + (installPrompt ? 1 : 0);
+      const rows = (wide ? 1 : 3) + 2 + (installPrompt ? 1 : 0);
       y = H - Math.max(22, Math.round(30 * k)) - rows * (bh + gap) + gap + bh / 2; // снизу место под подсказку
       const mains: [string, number, () => void][] = [
         ['Против компьютера', 0xd08a1f, () => { ladderView = 'list'; draw(); }],
@@ -217,6 +217,9 @@ class MenuScene extends Phaser.Scene {
       sbtn(x0 + sb + 8 + sw / 2, sw, soundLabel(), () => sound.toggleMute());
       sbtn(x0 + sb + 8 + sw + 8 + sb / 2, sb, '+', () => sound.setVolume(sound.volume + 0.1));
       sbtn(x0 + row - sw / 2, sw, engineLabel(), () => sound.toggleEngine());
+      y += sb + gap;
+      // Пробная сборка: переключатель вариантов музыки меню.
+      sbtn(W / 2, row, `Музыка: ${MUSIC[sound.musicPick].name}`, () => sound.nextMusic());
       y += sb + gap;
       }
       // «Установить» — когда браузер разрешил установку (Chrome на Android/ПК) и игра ещё не открыта как приложение.

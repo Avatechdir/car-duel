@@ -24,18 +24,28 @@ insert into public.items (id, kind, price) values
   ('green', 'color', 100), ('yellow', 'color', 100), ('orange', 'color', 100), ('purple', 'color', 100),
   ('pink', 'color', 100), ('teal', 'color', 100), ('black', 'color', 100), ('white', 'color', 100),
   ('stripes', 'paint', 150), ('check', 'paint', 200), ('bolt', 'paint', 300), ('fire', 'paint', 400),
+  ('retro', 'paint', 500), ('hex', 'paint', 600), ('splash', 'paint', 700), ('shards', 'paint', 900), ('champion', 'paint', 1200),
   ('t-mint', 'trophy', 0), ('t-caramel', 'trophy', 0), ('t-lavender', 'trophy', 0), ('t-bordeaux', 'trophy', 0),
   ('t-copper', 'trophy', 0), ('t-lime', 'trophy', 0), ('t-granite', 'trophy', 0), ('t-gold', 'trophy', 0),
   ('t-raspberry', 'trophy', 0), ('t-chrome', 'trophy', 0)
 on conflict (id) do update set kind = excluded.kind, price = excluded.price;
 
--- Лестница: 10 гонщиков (src/sim/racers.ts). Приз за первую победу и цвет-трофей; уровень — для множителя награды.
--- Те же числа у гостя: LADDER в src/game/account.ts.
-create or replace function public.ladder_racer(i int, out level text, out prize int, out trophy text)
+-- Карьера: 10 этапов (src/sim/racers.ts). Приз за первую победу, цвет-трофей и машинка этапа; уровень — для множителя награды.
+-- Машинки не продаются: Блоха после этапа 2, Утюг после 4, Такса после 6, Бизон после 8 (unlockStage в src/sim/career.ts).
+-- Те же числа у гостя: ladderPrize, TROPHY_IDS и settleGuest в src/game/account.ts.
+drop function if exists public.ladder_racer(int);
+create or replace function public.ladder_racer(i int, out level text, out prize int, out trophy text, out car text)
 language sql immutable set search_path = '' as $$
   select case when i < 3 then 'easy' when i < 6 then 'medium' else 'hard' end,
          100 + 50 * i,
-         (array['t-mint', 't-caramel', 't-lavender', 't-bordeaux', 't-copper', 't-lime', 't-granite', 't-gold', 't-raspberry', 't-chrome'])[i + 1]
+         (array['t-mint', 't-caramel', 't-lavender', 't-bordeaux', 't-copper', 't-lime', 't-granite', 't-gold', 't-raspberry', 't-chrome'])[i + 1],
+         (array[null, 'blokha', null, 'utyug', null, 'taksa', null, 'bizon', null, null])[i + 1]
+$$;
+
+-- Машинки, положенные тому, кто прошёл p_ladder этапов.
+create or replace function public.career_cars(p_ladder int) returns text[]
+language sql immutable set search_path = '' as $$
+  select array(select c from unnest(array['blokha', 'utyug', 'taksa', 'bizon']) with ordinality as t(c, n) where p_ladder >= 2 * n)
 $$;
 
 -- ——— Профиль: имя игрока, уникально без учёта регистра ———
@@ -70,9 +80,17 @@ alter table public.progress add column if not exists ladder integer not null def
 alter table public.progress add column if not exists streak_wins integer not null default 0;
 alter table public.progress add column if not exists streak_sum integer not null default 0;
 alter table public.progress add column if not exists streak_open boolean not null default false;
+-- Карьера: прошедшие этапы до обновления один раз получают машинки за них (купленная раньше — возвращается её ценой).
+alter table public.progress add column if not exists career_migrated boolean not null default false;
 alter table public.progress enable row level security;
 drop policy if exists "progress: свой" on public.progress;
 create policy "progress: свой" on public.progress for select to authenticated using (user_id = (select auth.uid()));
+
+update public.progress p set
+    coins = coins + (select coalesce(sum(i.price), 0) from public.items i where i.id = any(public.career_cars(p.ladder)) and i.id = any(p.owned)),
+    owned = array(select distinct unnest(p.owned || public.career_cars(p.ladder))),
+    career_migrated = true
+  where not career_migrated;
 
 -- ——— История матчей. won = null для игры вдвоём на одном экране ———
 create table if not exists public.matches (
@@ -146,7 +164,7 @@ end $$;
 --   Лёгкий ×0,5, Средний ×1, Сложный ×1,5; первый матч дня с наградой ×2;
 --   вдвоём на одном экране: +30 за матч. Матч чаще раза в 20 секунд не награждается.
 -- С ботом и на лестнице победа кладёт награду за матч в банк серии (приз лестницы идёт сразу в кошелёк), а не в кошелёк; проигрыш в открытой серии сжигает банк.
--- На лестнице первая победа над очередным гонщиком даёт приз и цвет-трофей и открывает следующего.
+-- В карьере первая победа на очередном этапе даёт приз, цвет-трофей и машинку этапа (уже купленная — её ценой) и открывает следующий.
 -- Нерешённый банк (победа без «забрать» и без «рискнуть») зачисляется перед следующим матчем.
 -- Ответ: coins — зачислено сейчас, reward — награда за матч, bank и wins — банк серии,
 -- burned — сгоревший банк, prize и trophy — приз лестницы.
@@ -165,6 +183,8 @@ declare
   burned integer := 0;
   prize integer := 0;
   trophy text;
+  car_won text;
+  car_refund integer := 0;
   r record;
 begin
   if uid is null then raise exception 'not signed in'; end if;
@@ -227,6 +247,15 @@ begin
     credited := credited + prize;
     pr.ladder := pr.ladder + 1;
     if not (trophy = any(pr.owned)) then pr.owned := array_append(pr.owned, trophy); end if;
+    if r.car is not null then
+      if r.car = any(pr.owned) then
+        select price into car_refund from public.items where id = r.car;
+        credited := credited + coalesce(car_refund, 0);
+      else
+        car_won := r.car;
+        pr.owned := array_append(pr.owned, r.car);
+      end if;
+    end if;
   end if;
 
   insert into public.matches (user_id, mode, bot_level, arena, my_score, their_score, won, coins, racer)
@@ -236,10 +265,10 @@ begin
       last_bonus_day = case when bonus then current_date else last_bonus_day end, updated_at = now()
     where user_id = uid;
   return jsonb_build_object('coins', credited, 'reward', reward::int, 'bank', pr.streak_sum * (1 << greatest(pr.streak_wins - 1, 0)),
-    'wins', pr.streak_wins, 'burned', burned, 'prize', prize, 'trophy', trophy);
+    'wins', pr.streak_wins, 'burned', burned, 'prize', prize, 'trophy', trophy, 'car', car_won, 'carRefund', coalesce(car_refund, 0));
 end $$;
 
--- ——— Покупка: хватает монет, вещь продаётся и ещё не куплена ———
+-- ——— Покупка: хватает монет, вещь продаётся и ещё не куплена. Машинки не продаются: их открывает карьера ———
 create or replace function public.buy_item(p_item text) returns void
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -247,7 +276,7 @@ declare
   cost integer;
 begin
   if uid is null then raise exception 'not signed in'; end if;
-  select price into cost from public.items where id = p_item and kind <> 'trophy';
+  select price into cost from public.items where id = p_item and kind not in ('trophy', 'car');
   if cost is null then raise exception 'not for sale'; end if;
   update public.progress set coins = coins - cost, owned = array_append(owned, p_item), updated_at = now()
     where user_id = uid and coins >= cost and not (p_item = any(owned));
@@ -269,7 +298,8 @@ end $$;
 
 -- ——— Перенос гостевого прогресса сразу после регистрации, один раз на аккаунт ———
 -- Монеты гостя заменяют стартовую сумму аккаунта (в них она уже есть), не больше 20 000;
--- вещи — только существующие; лестница — не дальше 10; матчи идут в историю без награды.
+-- вещи — только существующие; лестница — не дальше 10; машинки за пройденные этапы добавляются по лестнице
+-- (машинки из списка гостя остаются: гость мог купить их до карьеры); матчи идут в историю без награды.
 drop function if exists public.claim_guest(int, text[], text, text, text, jsonb);
 create or replace function public.claim_guest(p_coins int, p_owned text[], p_car text, p_color text, p_paint text, p_matches jsonb, p_ladder int default 0)
 returns void
@@ -281,7 +311,9 @@ begin
   if uid is null then raise exception 'not signed in'; end if;
   update public.progress set
       coins = least(greatest(coalesce(p_coins, 0), 0), 20000),
-      owned = array(select distinct unnest(owned || coalesce(p_owned, '{}')) intersect select id from public.items),
+      owned = array(select distinct unnest(owned || coalesce(p_owned, '{}') || public.career_cars(least(greatest(coalesce(p_ladder, 0), 0), 10)))
+        intersect select id from public.items),
+      career_migrated = true,
       ladder = least(greatest(coalesce(p_ladder, 0), 0), 10),
       guest_claimed = true, updated_at = now()
     where user_id = uid and not guest_claimed;

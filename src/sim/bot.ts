@@ -3,7 +3,7 @@
 import { BOT, BOT_LEVELS, BOT_PRO, BotLevel, BotParams, DEG } from './config';
 import type { Match } from './match';
 import type { Temper } from './racers';
-import { CLIMB, ClimbRoute } from './climbRoutes';
+import { CLIMB, ClimbInfo, ClimbRoute } from './climbRoutes';
 
 type State = 'attack' | 'retreat' | 'unstick' | 'safe' | 'windup';
 
@@ -23,7 +23,7 @@ export class Bot {
   // Подъём на второй уровень по найденному пути: подъехать к точке разгона, встать, газ до высоты, в воздухе выровняться.
   // climbSkill 0..1 — точность: чем меньше, тем больше разброс точки разгона и момента, когда бот отпускает газ.
   readonly climbSkill: number;
-  private climb: { r: ClimbRoute; xs: number; v: number; phase: 'approach' | 'settle' | 'go' | 'air'; t: number } | null = null;
+  private climb: { r: ClimbRoute; xs: number; v: number; phase: 'approach' | 'settle' | 'go' | 'air'; t: number; up: (p: { x: number; y: number }) => boolean } | null = null;
   private climbCool = 0;
   get climbing() { return this.climb?.phase === 'go' || this.climb?.phase === 'air'; }
 
@@ -98,14 +98,19 @@ export class Bot {
     // 3. Высота: перед водой (Сложный — заранее) уходим на ближайшее безопасное место, если оно выше нас, и стоим там.
     const climbNow = m.waterRising || m.roundTime > this.p.climbFrom;
     // На аренах со вторым уровнем — по пути наверх: когда соперник наверху, к воде или если наверху наше место (Царь).
-    const info = CLIMB[m.arena.name + (m.arena.variant ? '#' + m.arena.variant : '')];
+    // У арены с двумя полками (Восьмёрка) второй путь записан под ключом «@L» — выбираем полку соперника, иначе ближнюю.
+    const key = m.arena.name + (m.arena.variant ? '#' + m.arena.variant : '');
+    const infos = [CLIMB[key], CLIMB[key + '@L']].filter(Boolean);
+    const onT = (t: ClimbInfo['target'], p: { x: number; y: number }) => p.x > t.x0 && p.x < t.x1 && p.y > t.y - 0.4;
+    const mid = (t: ClimbInfo['target']) => Math.abs((t.x0 + t.x1) / 2 - pos.x);
+    const info = infos.find((i) => onT(i.target, oppPos)) ?? infos.sort((a, b) => mid(a.target) - mid(b.target))[0];
     if (info) {
-      const t = info.target, on = (p: { x: number; y: number }) => p.x > t.x0 && p.x < t.x1 && p.y > t.y - 0.4;
+      const on = (p: { x: number; y: number }) => infos.some((i) => onT(i.target, p));
       const routes = info.routes[car.spec.id];
       if (!on(pos) && routes?.length && this.climbCool <= 0 && (on(oppPos) || (this.climbs && climbNow) || this.temper === 'king')) {
         const r = routes.reduce((a, b) => (Math.abs(a.xs - pos.x) < Math.abs(b.xs - pos.x) ? a : b));
         const miss = 1 - this.climbSkill, j = () => (Math.random() * 2 - 1) * miss;
-        this.climb = { r, xs: r.xs + j() * 1.2, v: r.v + j() * (r.mode === 'Y' ? 0.8 : 0.25), phase: 'approach', t: 0 };
+        this.climb = { r, xs: r.xs + j() * 1.2, v: r.v + j() * (r.mode === 'Y' ? 0.8 : 0.25), phase: 'approach', t: 0, up: on };
         return this.climbStep(m, me, dt);
       }
     }
@@ -160,6 +165,8 @@ export class Bot {
     if (!shouldRetreat) this.coinFlipped = false;
 
     if (this.timer === 0) this.state = 'attack';
+    // Отступать некуда: позади провал — встречаем соперника лицом, а не пятимся к краю.
+    if ((this.state === 'retreat' || this.state === 'unstick') && m.arena.pits.some((p) => { const x = pos.x - (Math.sign(oppPos.x - pos.x) || 1) * BOT.pitLookahead; return x > p.x0 && x < p.x1 && p.x1 - p.x0 >= 1.5; })) this.state = 'attack';
     const toOpp = Math.sign(oppPos.x - pos.x) || 1;
     const dir = this.state === 'retreat' || this.state === 'unstick' || this.state === 'windup' ? -toOpp : toOpp;
     // 5. Ямы. Узкую (jumpable) перепрыгиваем с разгона: если скорости мало — отъезжаем и разгоняемся.
@@ -193,6 +200,9 @@ export class Bot {
     const level = Math.abs(tilt) > 16 ? (tilt > 0 ? -1 : 1) : 0;
     c.t += dt;
     const done = (cool: number) => { this.climb = null; this.climbCool = cool; return 0; };
+    // Соперник рядом (и не наверху, куда мы лезем), а мы ещё не в полёте — подъём бросаем и бьёмся: разгон с ним под боком кончается кувырком.
+    const opp = m.cars[1 - me].body.getPosition();
+    if (c.phase !== 'air' && !c.up(opp) && Math.abs(opp.x - pos.x) < 3.5 && Math.abs(opp.y - pos.y) < 2.5) return done(1.5);
     if (c.phase === 'approach') {
       if (c.t > 7) return done(1);
       const dx = c.xs - pos.x, vx = car.body.getLinearVelocity().x;

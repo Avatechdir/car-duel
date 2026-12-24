@@ -34,11 +34,11 @@ export const RACERS: Racer[] = [
   { id: 'sonya', name: 'Соня', phrase: 'Разбудите, когда начнётся…', car: 'taksa', livery: 'check', level: 'easy', temper: 'sleepy', power: 0.7 },
   { id: 'bychok', name: 'Бычок', phrase: 'Тормоза? Не слышал.', car: 'utyug', livery: 'fire', level: 'medium', temper: 'ram', power: 1.1 },
   { id: 'lisa', name: 'Хитрая Лиса', phrase: 'Ой, кажется, я передумала… или нет?', car: 'taksa', livery: 'fire', level: 'medium', temper: 'trickster', power: 1.2 },
-  { id: 'prygun', name: 'Прыгун', phrase: 'Смотри наверх!', car: 'blokha', livery: 'stripes', level: 'hard', temper: 'acrobat', mistakes: 0.15 },
-  { id: 'skala', name: 'Скала', phrase: 'Я не сдвинусь. А ты — да.', car: 'utyug', livery: 'check', level: 'hard', temper: 'ram', power: 1.1, mistakes: 0.1 },
-  { id: 'tsar', name: 'Царь Горы', phrase: 'Это моя полка. Попробуй забери.', car: 'bizon', livery: 'check', level: 'hard', temper: 'king', power: 1.1, pro: true },
+  { id: 'prygun', name: 'Прыгун', phrase: 'Смотри наверх!', car: 'blokha', livery: 'stripes', level: 'hard', temper: 'acrobat', pro: true, mistakes: 0.15 },
+  { id: 'skala', name: 'Скала', phrase: 'Я не сдвинусь. А ты — да.', car: 'utyug', livery: 'check', level: 'hard', temper: 'ram', power: 1.1, pro: true, mistakes: 0.2 },
+  { id: 'tsar', name: 'Царь Горы', phrase: 'Это моя полка. Попробуй забери.', car: 'bizon', livery: 'check', level: 'hard', temper: 'king', pro: true, mistakes: 0.08 },
   { id: 'molniya', name: 'Молния', phrase: 'Моргнёшь — проиграешь.', car: 'zhuk', livery: 'bolt', level: 'hard', temper: 'normal', pro: true },
-  { id: 'chempion', name: 'Чемпион', phrase: 'Последняя ступень. Удачи.', car: 'bizon', livery: 'fire', level: 'hard', temper: 'acrobat', power: 1.4, pro: true },
+  { id: 'chempion', name: 'Чемпион', phrase: 'Последняя ступень. Удачи.', car: 'bizon', livery: 'fire', level: 'hard', temper: 'acrobat', power: 1.7, pro: true },
 ];
 
 export const racerById = (id: string) => RACERS.find((r) => r.id === id);

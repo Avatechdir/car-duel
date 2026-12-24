@@ -246,6 +246,13 @@ class Sound {
   // ---------- Музыка ----------
   // В меню — спокойная записанная петля (public/sfx/menu-music.mp3), в бою музыки нет.
 
+  // Пробная сборка: варианты музыки меню, чтобы послушать и выбрать.
+  musicPick = 0;
+  nextMusic() {
+    this.musicPick = (this.musicPick + 1) % MUSIC.length;
+    this.startMusic();
+  }
+
   setMusic(mode: MusicMode) {
     if (mode === this.musicMode) return;
     this.musicMode = mode;
@@ -261,7 +268,7 @@ class Sound {
       old.src.stop(ctx.currentTime + 1.5);
       this.musicNode = null;
     }
-    const buf = this.buffers['menu-music'];
+    const buf = this.buffers[MUSIC[this.musicPick].key] ?? this.buffers['menu-music'];
     if (this.musicMode !== 'menu' || !buf) return;
     const src = ctx.createBufferSource(), gain = ctx.createGain();
     src.buffer = buf;
@@ -279,7 +286,7 @@ class Sound {
     const files: Record<string, string> = {
       engine: 'engine.wav', 'hit-light': 'hit-light.mp3', 'hit-medium': 'hit-medium.mp3', 'hit-heavy': 'hit-heavy.mp3',
       land: 'land.mp3', helmet: 'helmet.mp3', click: 'click.mp3', tick: 'tick.mp3', go: 'go.mp3', win: 'win.mp3', draw: 'draw.mp3',
-      'menu-music': 'menu-music.mp3',
+      'menu-music': 'menu-music.mp3', 'menu-music-a': 'menu-music-a.mp3', 'menu-music-b': 'menu-music-b.mp3', 'menu-music-c': 'menu-music-c.mp3',
     };
     await Promise.all(Object.entries(files).map(async ([name, file]) => {
       try {
@@ -291,16 +298,12 @@ class Sound {
   }
 }
 
+export const MUSIC = [
+  { key: 'menu-music-a', name: 'Вечер' }, { key: 'menu-music-b', name: 'Гараж' },
+  { key: 'menu-music-c', name: 'Глубина' }, { key: 'menu-music', name: 'Прежняя' },
+];
 export const sound = new Sound();
 if (import.meta.env.DEV) (window as unknown as { sound: Sound }).sound = sound; // для проверки из консоли
-
-export function engineLabel(): string {
-  return sound.engineOn ? 'Мотор: вкл.' : 'Мотор: выкл.';
-}
-
-export function soundLabel(): string {
-  return sound.muted ? 'Звук выкл.' : `Звук ${Math.round(sound.volume * 100)}%`;
-}
 
 // Будим звук на первом касании, клике или клавише (и на каждом следующем — если система его усыпила).
 for (const ev of ['pointerdown', 'touchend', 'keydown']) window.addEventListener(ev, () => sound.unlock(), { passive: true });

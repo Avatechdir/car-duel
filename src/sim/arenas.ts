@@ -555,7 +555,52 @@ function twinSeesaws(): Arena {
   });
 }
 
+// ---------- По мотивам ранних арен Drive Ahead (свои формы) ----------
+
+function wateringHole(): Arena {
+  // «Водопой»: обе машинки стартуют на выпуклом острове, висящем над полутрубой. Дно полутрубы под уклоном
+  // сходится к промоине в середине (2.2 м, короче машинки: с разгона перелетают, медленно и от толчка — проваливаются):
+  // свалился с острова — тебя тянет к яме, а верхний сталкивает. Наверх обратно — разгон по дну и вылет
+  // с высокой изогнутой стены. Отличие от Чаш и Расщелины: бой идёт на острове, полутруба — зона падения.
+  const xa = 8.6, y0 = -2.0, R = 4.6, end = 60, G = 1.1; // G — половина промоины
+  const pipe = quarterPipe(xa, y0, R, end);
+  const shell = pipeShell(xa, y0, R, end, 1.0, -10);
+  const last = shell[shell.length - 1];
+  const half: V[] = [
+    { x: G, y: -12 }, { x: G, y: -3.9 }, { x: G + 0.15, y: -3.45 }, { x: G + 0.5, y: -3.25 }, { x: 3, y: -3.0 }, { x: 5, y: -2.6 },
+    { x: 7, y: -2.15 }, ...pipe, ...shell, { x: last.x, y: -12 },
+  ];
+  const right = half.reverse();
+  const left = right.map(flip).reverse();
+  // Остров-«бублик»: верх выпуклый, низ тоже выгнут вверх, концы скруглены.
+  const isl: V[] = [];
+  for (let x = 5; x >= -5; x -= 0.5) isl.push({ x, y: 1.8 - 0.6 * Math.max(0, (Math.abs(x) - 3.8) / 1.2) ** 2 }); // середина ровная: стоящие не скатываются
+  for (let i = 1; i < 6; i++) { const a = Math.PI / 2 + (Math.PI * i) / 6; isl.push({ x: -5 + 0.4 * Math.cos(a), y: 0.6 + 0.4 * Math.sin(a) }); } // скруглённый конец
+  for (let x = -5; x <= 5; x += 0.5) isl.push({ x, y: 0.2 + 0.5 * (1 - (x / 5) ** 2) });
+  for (let i = 1; i < 6; i++) { const a = -Math.PI / 2 + (Math.PI * i) / 6; isl.push({ x: 5 + 0.4 * Math.cos(a), y: 0.6 + 0.4 * Math.sin(a) }); }
+  return finish({
+    name: 'Водопой', tag: 'crash', view: { x0: -17, y0: -8.5, x1: 17, y1: 12 }, walls: [], props: [left, right, isl], chains: [left, right, isl],
+    floorY: -3.25, spawnX: 2.0, spawnFrom: 5, safe: [{ x: 0, y: 1.8 }],
+    seesaws: [], pits: [{ x0: -G, x1: G, jumpable: true }],
+  });
+}
+
+function eight(): Arena {
+  // «Восьмёрка»: капсула из двух половин — потолок посередине свисает выступом, по полке на средней высоте в каждой
+  // половине. Внизу бой на дне с бугром посередине; полки — второй уровень, на них залетают с изогнутой стены своей
+  // половины. Выступ потолка делит арену: перелёт поверху из половины в половину сбивается о него.
+  const r = room([
+    { x: 0, y: -6.2 }, { x: 2.6, y: -6.55 }, { x: 6.2, y: -6.6 }, { x: 9.4, y: -5.7 }, { x: 12, y: -3.6 }, { x: 13.6, y: -0.8 },
+    { x: 14.1, y: 2.2 }, { x: 13.4, y: 5.2 }, { x: 11.4, y: 7.6 }, { x: 8.4, y: 8.8 }, { x: 5.4, y: 8.5 }, { x: 3, y: 7.2 }, { x: 1.2, y: 5.6 }, { x: 0, y: 4.8 },
+  ]);
+  const shelfL = roundedBox(-6.9, 0.6, 5.8, 0.8), shelfR = roundedBox(6.9, 0.6, 5.8, 0.8); // на полке помещаются двое
+  return finish({
+    name: 'Восьмёрка', tag: 'crash', view: OVAL_VIEW, walls: r.walls, props: [shelfL, shelfR], chains: [r.interior, shelfL, shelfR],
+    floorY: -6.6, spawnX: 4.4, spawnFrom: -2, safe: [{ x: -6.9, y: 1.0 }, { x: 6.9, y: 1.0 }], seesaws: [],
+  });
+}
+
 // turn — сколько раз эта арена уже выпадала в партии (для арен, где стороны чередуются).
 export function buildArenas(turn = 0): Arena[] {
-  return [bridge(), centerSeesaw(), drum(), waves(), step(turn), raft(), twoShelves(turn), bowlIsland(), twoIslands(), plateau(), highSeesaw(), tiers(turn), capsule(), arch(), crevice(), carousel(), dunes(), bowls(), twinSeesaws()];
+  return [bridge(), centerSeesaw(), drum(), waves(), step(turn), raft(), twoShelves(turn), bowlIsland(), twoIslands(), plateau(), highSeesaw(), tiers(turn), capsule(), arch(), crevice(), carousel(), dunes(), bowls(), twinSeesaws(), wateringHole(), eight()];
 }

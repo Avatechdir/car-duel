@@ -1,128 +1,125 @@
-// Детальные машинки из SVG-спрайтов (design/sprites → public/cars). Каждая часть — отдельная картинка,
-// её ставит физика: кузов с раскраской, колёса крутятся, рычаги подвески и амортизаторы тянутся к ступицам,
-// шлем на шарнире. Координаты спрайтов — в единицах физики, 128 px на единицу, ось y вниз.
+// Машинки в игре: детали собирает gfx/bake.ts, двигает их физика. Кузов, колёса крутятся, рычаги и амортизаторы
+// тянутся к ступицам, шлем на шарнире. Картинка каждой детали готовится под точный размер на экране —
+// без этого при движении края и мелкие детали рябят.
 import * as Phaser from 'phaser';
 import type { PartState } from '../sim/car';
-import { CAR_IDS, CARS, type CarId } from '../sim/cars';
-import parts from './car-parts.json';
+import { type CarId } from '../sim/cars';
 import type { V } from '../sim/arenas';
-import { PAINTS, recolorBody, type Look } from './shopCatalog';
+import type { Look } from './shopCatalog';
+import { bakePart, CAR_META, loadCarImages, PARTS, scaleTo, shockFoot, spinBlur, wheelLight, type CarMeta, type Part, type Skin } from './gfx/bake';
+import { loadArenaImages } from './gfx/themes';
 
-const SCALE = 2; // растеризуем SVG вдвое крупнее (256 px на единицу), чтобы было чётко на ретине
-const PX = 128 * SCALE;
-
-interface PartInfo { file: string; viewBox: number[]; anchor: number[] }
-interface CarParts {
-  name: string;
-  body: PartInfo;
-  head: PartInfo & { center: number[]; neckPivot: number[] };
-  wheel: PartInfo & { radius: number; hubs: number[][] };
-  arm: PartInfo & { length: number; pivots: number[][] };
-  shock?: PartInfo & { restLength: number; mounts: number[][] };
-}
-const P = (parts as unknown as { cars: Record<CarId, CarParts> }).cars;
-
-const key = (id: CarId, part: string) => `car-${id}-${part}`;
-
-export function preloadCars(scene: Phaser.Scene) {
-  for (const id of CAR_IDS) {
-    // Раскраски — все четыре: их можно купить и надеть на любую машинку.
-    const files = ['body-p1', 'body-p2', 'head-p1', 'head-p2', 'wheel-p1', 'wheel-p2', 'arm', 'preview-p1', 'preview-p2',
-      ...PAINTS.flatMap((p) => [`livery-${p.id}-p1`, `livery-${p.id}-p2`])];
-    if (P[id].shock) files.push('shock');
-    // Номер в кружке: у отражённой машинки цифра в *-m.svg отражена заранее, чтобы читалась не зеркально.
-    files.push('livery-stripes-p1-m', 'livery-stripes-p2-m');
-    if (id === 'zhuk') files.push('preview-p1-m', 'preview-p2-m'); // у остальных в превью номера нет
-    for (const f of files) scene.load.svg(key(id, f), `./cars/${id}/${f}.svg`, { scale: SCALE });
-    // Исходный текст кузова — для перекраски в купленный цвет (bodyTexture).
-    for (const pl of ['p1', 'p2']) scene.load.text(key(id, `body-${pl}-src`), `./cars/${id}/body-${pl}.svg`);
+// Файл загрузчика, который ждёт промис: сцена не начнётся, пока он не выполнится.
+class PromiseFile extends Phaser.Loader.File {
+  constructor(loader: Phaser.Loader.LoaderPlugin, key: string, private job: () => Promise<void>) {
+    super(loader, { type: 'promise', key, url: key } as Phaser.Types.Loader.FileConfig);
   }
+  load() {
+    this.job().then(() => this.loader.nextFile(this, true), () => this.loader.nextFile(this, false));
+  }
+  onProcess() { this.onProcessComplete(); }
+  addToCache() { /* картинки держит bake.ts */ }
+}
+const wait = (scene: Phaser.Scene, key: string, job: () => Promise<void>) => scene.load.addFile(new PromiseFile(scene.load, key, job));
+
+// Матч может стартовать без меню: детали должны быть загружены.
+export function loadBodyColor(scene: Phaser.Scene, _id: CarId, _player: number, _color: string | null) {
+  wait(scene, `car-images-${_player}`, loadCarImages);
 }
 
-// Кузов в купленном цвете: SVG перекрашивается и грузится как отдельная картинка (один раз на машинку и цвет).
-// Вызывать в preload() сцены, где машинка будет нарисована.
-function bodyKey(id: CarId, player: number, color: string | null) {
-  return key(id, color ? `body-${color}-p${player + 1}` : `body-p${player + 1}`);
-}
-export function loadBodyColor(scene: Phaser.Scene, id: CarId, player: number, color: string | null) {
-  const k = bodyKey(id, player, color);
-  if (!color || scene.textures.exists(k)) return;
-  const src = scene.cache.text.get(key(id, `body-p${player + 1}-src`)) as string | undefined;
-  if (!src) return;
-  const url = URL.createObjectURL(new Blob([recolorBody(src, player, color)], { type: 'image/svg+xml' }));
-  scene.load.svg(k, url, { scale: SCALE });
-}
-
-// flipped — превью будет отражено (setFlipX): берём вариант с заранее отражённым номером, если он есть.
-export function previewKey(id: CarId, player: number, flipped = false) {
-  const k = key(id, `preview-p${player + 1}`);
-  return flipped && id === 'zhuk' ? `${k}-m` : k;
-}
+// Фоны и порода арен.
+export const loadArt = (scene: Phaser.Scene) => wait(scene, 'arena-images', loadArenaImages);
 
 const rot = (p: V, a: number): V => ({ x: p.x * Math.cos(a) - p.y * Math.sin(a), y: p.x * Math.sin(a) + p.y * Math.cos(a) });
+type Slot = Part | 'blur' | 'light';
+const SHARP = 1.3; // запас плотности картинки: чётко при повороте и ещё без ряби
 
 export class CarSprite {
-  private body: Phaser.GameObjects.Image;
-  private livery: Phaser.GameObjects.Image;
-  private wheels: Phaser.GameObjects.Image[];
-  private arms: Phaser.GameObjects.Image[];
-  private shocks: Phaser.GameObjects.Image[];
-  private head: Phaser.GameObjects.Image;
-  private p: CarParts;
+  private im: Record<Slot, Phaser.GameObjects.Image[]>;
+  private master: Record<Slot, HTMLCanvasElement>;
+  private meta: CarMeta;
+  private density = 0; // пикселей экрана на единицу, под которые готовы текстуры
+  private lastA = [0, 0];
+  private lastT = 0;
+  private spin = [0, 0];
 
-  constructor(scene: Phaser.Scene, readonly id: CarId, readonly player: number, readonly facing: number, depth: number, look: Look = { color: null, paint: null }) {
-    this.p = P[id];
-    const pl = `p${player + 1}`;
-    const img = (k: string, info: PartInfo, d: number) => {
-      const mk = key(id, `${k}-m`);
-      const im = scene.add.image(0, 0, facing < 0 && scene.textures.exists(mk) ? mk : key(id, k)).setDepth(depth + d);
-      // У отражённой (синей) машинки точка привязки зеркалится по x.
-      im.setOrigin(facing > 0 ? info.anchor[0] : 1 - info.anchor[0], info.anchor[1]).setFlipX(facing < 0);
-      return im;
-    };
-    // Порядок слоёв как в parts.json: кузов, раскраска, колёса, рычаги, амортизаторы, шлем.
-    this.arms = [0, 1].map(() => img('arm', this.p.arm, 0.4));
-    this.shocks = this.p.shock ? [0, 1].map(() => img('shock', this.p.shock!, 0.45)) : [];
-    // Купленный цвет — если его картинка успела загрузиться, иначе цвет команды.
-    const colored = `body-${look.color}-${pl}`;
-    this.body = img(look.color && scene.textures.exists(key(id, colored)) ? colored : `body-${pl}`, this.p.body, 0.1);
-    this.livery = img(`livery-${look.paint ?? CARS[id].livery}-${pl}`, this.p.body, 0.2);
-    this.wheels = [0, 1].map(() => img(`wheel-${pl}`, this.p.wheel, 0.3));
-    this.head = img(`head-${pl}`, this.p.head, 0.5);
+  constructor(private scene: Phaser.Scene, readonly id: CarId, readonly player: number, readonly facing: number, depth: number, look: Look = { color: null, paint: null }) {
+    this.meta = CAR_META[id];
+    const skin: Skin = { player, look, mirrored: facing < 0 };
+    const m = Object.fromEntries(PARTS.map((p) => [p, bakePart(id, p, skin)])) as Record<Slot, HTMLCanvasElement>;
+    m.blur = spinBlur(m.wheel);
+    m.light = wheelLight(m.wheel.width / 2);
+    this.master = m;
+    const mk = (d: number, n: number) => Array.from({ length: n }, () => scene.add.image(0, 0, '__WHITE').setDepth(depth + d).setFlipX(facing < 0));
+    // Порядок: изнанка, амортизаторы, рычаги, колёса со светом, кузов, шлем.
+    this.im = { under: mk(0, 1), shock: mk(0.1, 2), arm: mk(0.2, 2), wheel: mk(0.3, 2), blur: mk(0.31, 2), light: mk(0.32, 2), body: mk(0.4, 1), head: mk(0.5, 1) };
+    this.im.light.forEach((i) => i.setFlipX(false));
   }
 
   destroy() {
-    for (const o of [this.body, this.livery, this.head, ...this.wheels, ...this.arms, ...this.shocks]) o.destroy();
+    for (const list of Object.values(this.im)) for (const o of list) o.destroy();
+    for (const k of Object.keys(this.im)) this.scene.textures.remove(this.texKey(k as Slot));
+  }
+
+  private texKey = (k: Slot) => `carpart-${this.player}-${k}`;
+  private partOf = (k: Slot): Part => (k === 'blur' || k === 'light' ? 'wheel' : k);
+
+  // Текстуры под текущий масштаб арены (меняется от арены к арене и при повороте экрана).
+  private fit(density: number) {
+    if (Math.abs(density / (this.density || 1e-6) - 1) < 0.02) return;
+    this.density = density;
+    const tex = this.scene.textures;
+    for (const k of Object.keys(this.im) as Slot[]) {
+      const v = this.meta.parts[this.partOf(k)].view, src = this.master[k], f = Math.min(1, (density * SHARP * (v[2] - v[0])) / src.width);
+      const key = this.texKey(k);
+      for (const o of this.im[k]) o.setTexture('__WHITE');
+      if (tex.exists(key)) tex.remove(key);
+      tex.addCanvas(key, scaleTo(src, Math.round(src.width * f), Math.round(src.height * f)));
+      const ax = -v[0] / (v[2] - v[0]), ay = v[3] / (v[3] - v[1]);
+      for (const o of this.im[k]) o.setTexture(key).setOrigin(this.facing > 0 || k === 'light' ? ax : 1 - ax, ay);
+    }
   }
 
   // parts: [заднее колесо, переднее колесо, кузов, шлем] из физики (уже сглаженные между шагами).
-  // tx — мир → экран, s — пикселей на метр, squash — сплющивание кузова от удара.
-  update(parts: PartState[], tx: (p: V) => Phaser.Math.Vector2, s: number, squash: { sx: number; sy: number }) {
-    const f = this.facing, k = s / PX;
-    const [w0, w1, body, head] = parts;
-    const at = (o: Phaser.GameObjects.Image, p: V, a: number, sx = 1, sy = 1) => {
-      const c = tx(p);
-      o.setPosition(c.x, c.y).setRotation(-a).setScale(k * sx, k * sy);
+  // tx — мир → экран, s — единиц экрана на метр, dpr — плотность экрана, squash — сплющивание кузова от удара.
+  update(parts: PartState[], tx: (p: V) => Phaser.Math.Vector2, s: number, squash: { sx: number; sy: number }, dpr = 1) {
+    this.fit(s * dpr);
+    const f = this.facing, [w0, w1, body, head] = parts, wheels = [w0, w1];
+    const unit = (k: Slot) => { const v = this.meta.parts[this.partOf(k)].view; return (s * (v[2] - v[0])) / this.im[k][0].width; };
+    const at = (k: Slot, i: number, p: V, a: number, sx = 1, sy = 1) => {
+      const c = tx(p), u = unit(k);
+      this.im[k][i].setPosition(c.x, c.y).setRotation(-a).setScale(u * sx, u * sy);
     };
-    at(this.body, body, body.a, squash.sx, squash.sy);
-    at(this.livery, body, body.a, squash.sx, squash.sy);
-    [w0, w1].forEach((w, i) => at(this.wheels[i], w, w.a));
-    at(this.head, head, head.a);
-    // Точка на кузове в мировых координатах: x вперёд по ходу машинки, y из спрайта (вниз) → вверх.
-    const onBody = (lx: number, ly: number): V => {
-      const r = rot({ x: lx * f, y: -ly }, body.a);
+    at('under', 0, body, body.a, squash.sx, squash.sy);
+    at('body', 0, body, body.a, squash.sx, squash.sy);
+    at('head', 0, head, head.a);
+    // Быстрое колесо плавно переходит в смазанное: иначе протектор мельтешит и будто крутится назад.
+    const now = performance.now(), dt = Math.max(0.004, (now - this.lastT) / 1000);
+    this.lastT = now;
+    wheels.forEach((w, i) => {
+      const rate = Math.abs(w.a - this.lastA[i]) / dt;
+      this.lastA[i] = w.a;
+      this.spin[i] += (Math.min(60, rate) - this.spin[i]) * 0.3;
+      const b = Math.min(1, Math.max(0, (this.spin[i] - 5) / 9));
+      at('wheel', i, w, w.a);
+      at('blur', i, w, w.a);
+      at('light', i, w, 0);
+      this.im.blur[i].setAlpha(b);
+    });
+    const onBody = (p: number[]): V => {
+      const r = rot({ x: p[0] * f, y: p[1] }, body.a);
       return { x: body.x + r.x, y: body.y + r.y };
     };
-    // Рычаги: от шарнира на кузове к ступице колеса; длина подгоняется под ход подвески.
-    const toward = (o: Phaser.GameObjects.Image, from: V, to: V, rest: number) => {
-      const a = tx(from), b = tx(to);
-      const len = Math.hypot(b.x - a.x, b.y - a.y) / s; // в метрах
+    const toward = (k: 'arm' | 'shock', i: number, from: V, to: V) => {
+      const a = tx(from), b = tx(to), len = Math.hypot(b.x - a.x, b.y - a.y) / s, u = unit(k);
       // Картинка смотрит вправо; у отражённой — влево, поэтому угол считаем от её направления.
-      const ang = Math.atan2(b.y - a.y, b.x - a.x) - (f < 0 ? Math.PI : 0);
-      o.setPosition(a.x, a.y).setRotation(ang).setScale(k * (len / rest), k);
+      this.im[k][i].setPosition(a.x, a.y).setRotation(Math.atan2(b.y - a.y, b.x - a.x) - (f < 0 ? Math.PI : 0)).setScale(u * (len / this.meta.parts[k].L!), u);
     };
-    const wheelsByHub = [w0, w1]; // заднее, переднее — как и шарниры в parts.json (сначала левый у машинки «вправо»)
-    this.p.arm.pivots.forEach((pv, i) => toward(this.arms[i], onBody(pv[0], pv[1]), wheelsByHub[i], this.p.arm.length));
-    if (this.p.shock) this.p.shock.mounts.forEach((mt, i) => toward(this.shocks[i], onBody(mt[0], mt[1]), wheelsByHub[i], this.p.shock!.restLength));
+    this.meta.hubs.forEach((hub, i) => {
+      toward('arm', i, onBody(this.meta.pivots[i]), wheels[i]);
+      const foot = shockFoot(this.id, hub), d = rot({ x: (foot[0] - hub[0]) * f, y: foot[1] - hub[1] }, body.a);
+      toward('shock', i, onBody(this.meta.mounts[i]), { x: wheels[i].x + d.x, y: wheels[i].y + d.y });
+    });
   }
 }
+

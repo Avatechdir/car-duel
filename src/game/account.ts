@@ -4,6 +4,9 @@
 import { createClient, type AuthError } from '@supabase/supabase-js';
 import type { BotLevel } from '../sim/config';
 import { priceOf } from './shopCatalog';
+import { CAR_IDS, type CarId } from '../sim/cars';
+import { OLD_CAR_PRICE, unlockedCars } from '../sim/career';
+import { RACERS } from '../sim/racers';
 
 const supabase = createClient('https://eonqtafobcaoplrvhrcv.supabase.co', 'sb_publishable_kJmDpE_jUHZAxnn5ppPZoA_bbMRq6-R');
 
@@ -13,8 +16,8 @@ export const START_COINS = 300;
 
 export type MatchMode = 'bot' | 'pvp' | 'ladder';
 
-// Лестница (как ladder_racer на сервере): гонщики 0–2 лёгкие, 3–5 средние, 6–9 сложные;
-// за первую победу над гонщиком i — 100 + 50·i монет и его цвет-трофей (TROPHIES[i] в shopCatalog).
+// Карьера (как ladder_racer на сервере): этапы 0–2 лёгкие, 3–5 средние, 6–9 сложные;
+// за первую победу на этапе i — 100 + 50·i монет, его цвет-трофей (TROPHIES[i] в shopCatalog) и машинка этапа (RACERS[i].unlocks).
 export const ladderLevel = (i: number): BotLevel => (i < 3 ? 'easy' : i < 6 ? 'medium' : 'hard');
 export const ladderPrize = (i: number) => 100 + 50 * i;
 export const TROPHY_IDS = ['t-mint', 't-caramel', 't-lavender', 't-bordeaux', 't-copper', 't-lime', 't-granite', 't-gold', 't-raspberry', 't-chrome'];
@@ -22,12 +25,14 @@ export const TROPHY_IDS = ['t-mint', 't-caramel', 't-lavender', 't-bordeaux', 't
 interface GuestMatch { mode: MatchMode; level: BotLevel | null; arena: string | null; my: number; their: number; won: boolean | null; racer: number | null; at: string }
 interface Streak { wins: number; sum: number; open: boolean }
 interface Wallet { coins: number; owned: string[]; car: string; color: string | null; paint: string | null; ladder: number; streak: Streak }
-interface Guest extends Wallet { bonusDay: string | null; lastMatchAt: number; matches: GuestMatch[] }
+interface Guest extends Wallet { bonusDay: string | null; lastMatchAt: number; matches: GuestMatch[]; careerMigrated?: boolean }
 
 export interface AccountState extends Wallet {
   username: string | null; // null — гость
   played: number;
   wonVsBot: number;
+  loading: boolean; // вошедший игрок: кошелёк и карьера ещё грузятся с сервера
+  offline: boolean; // вошедший игрок: сервер не ответил, показан последний известный прогресс (победы не засчитаются)
 }
 
 // Итог матча для экрана после партии.
@@ -39,6 +44,8 @@ export interface MatchResult {
   burned: number; // сгоревший банк
   prize: number; // приз лестницы
   trophy: string | null;
+  car: string | null; // машинка, открытая этим этапом карьеры
+  carRefund: number; // машинка этапа уже была куплена — вместо неё её старая цена
   bonus: boolean; // сработал «первый матч дня ×2»
 }
 
@@ -65,11 +72,22 @@ function freshGuest(): Guest {
 }
 
 function loadGuest(): Guest {
+  let g: Guest;
   try {
-    return { ...freshGuest(), ...JSON.parse(localStorage.getItem(GUEST_KEY) ?? '{}') };
+    g = { ...freshGuest(), ...JSON.parse(localStorage.getItem(GUEST_KEY) ?? '{}') };
   } catch {
-    return freshGuest();
+    g = freshGuest();
   }
+  // Один раз после появления карьеры: машинки за пройденные этапы, уже купленные — возвращаются ценой (как на сервере).
+  if (!g.careerMigrated) {
+    for (const c of unlockedCars(g.ladder)) {
+      if (g.owned.includes(c)) g.coins += OLD_CAR_PRICE[c] ?? 0;
+      else g.owned = [...g.owned, c];
+    }
+    g.careerMigrated = true;
+    try { saveGuest(g); } catch { /* без localStorage перенос повторится при следующем запуске — он без последствий только для нового гостя */ }
+  }
+  return g;
 }
 
 const saveGuest = (g: Guest) => localStorage.setItem(GUEST_KEY, JSON.stringify(g));
@@ -77,13 +95,13 @@ const saveGuest = (g: Guest) => localStorage.setItem(GUEST_KEY, JSON.stringify(g
 function guestState(g: Guest): AccountState {
   return {
     username: null, coins: g.coins, owned: g.owned, car: g.car, color: g.color, paint: g.paint, ladder: g.ladder, streak: g.streak,
-    played: g.matches.length, wonVsBot: g.matches.filter((m) => m.mode !== 'pvp' && m.won).length,
+    played: g.matches.length, wonVsBot: g.matches.filter((m) => m.mode !== 'pvp' && m.won).length, loading: false, offline: false,
   };
 }
 
 // Тот же расчёт, что record_match на сервере, — для гостя.
 function settleGuest(g: Guest, mode: MatchMode, level: BotLevel, arena: string | null, my: number, their: number, racer: number | null): MatchResult {
-  const res: MatchResult = { coins: 0, reward: 0, bank: 0, wins: 0, burned: 0, prize: 0, trophy: null, bonus: false };
+  const res: MatchResult = { coins: 0, reward: 0, bank: 0, wins: 0, burned: 0, prize: 0, trophy: null, car: null, carRefund: 0, bonus: false };
   const s = g.streak;
   if (mode === 'ladder') level = ladderLevel(racer ?? 0);
   if (s.wins > 0 && !s.open) { res.coins += bankOf(s); s.wins = 0; s.sum = 0; }
@@ -108,6 +126,9 @@ function settleGuest(g: Guest, mode: MatchMode, level: BotLevel, arena: string |
     res.coins += res.prize;
     g.ladder += 1;
     if (!g.owned.includes(res.trophy)) g.owned = [...g.owned, res.trophy];
+    const car = RACERS[racer].unlocks;
+    if (car && g.owned.includes(car)) { res.carRefund = OLD_CAR_PRICE[car] ?? 0; res.coins += res.carRefund; }
+    else if (car) { res.car = car; g.owned = [...g.owned, car]; }
   }
   g.coins += res.coins;
   res.bank = bankOf(s);
@@ -166,7 +187,11 @@ class Account {
   // При запуске: если на устройстве сохранён вход — подтягиваем кошелёк с сервера.
   async init() {
     const { data } = await supabase.auth.getSession();
-    if (data.session) await this.refresh();
+    if (data.session) {
+      this.state = { ...this.state, loading: true };
+      this.emit();
+      await this.refresh();
+    }
   }
 
   // Загрузить профиль, кошелёк и счётчики матчей вошедшего игрока.
@@ -192,6 +217,7 @@ class Account {
       ...(p ? { coins: p.coins, owned: p.owned, car: p.car, color: p.color, paint: p.paint, ladder: p.ladder,
         streak: { wins: p.streak_wins, sum: p.streak_sum, open: p.streak_open } } : {}),
       username, played: played.count ?? this.state.played, wonVsBot: won.count ?? this.state.wonVsBot,
+      loading: false, offline: !p,
     };
     this.emit();
   }
@@ -232,6 +258,7 @@ class Account {
 
   // Покупка. Гость платит из монет на устройстве, аккаунт — через сервер (он сам проверяет цену).
   async buy(item: string): Promise<string | null> {
+    if (CAR_IDS.includes(item as CarId)) return 'Машинки открываются в карьере'; // как buy_item на сервере
     const price = priceOf(item);
     if (this.state.owned.includes(item)) return null;
     if (this.state.coins < price) return 'Не хватает монет';
@@ -267,8 +294,12 @@ class Account {
   async recordMatch(mode: MatchMode, level: BotLevel, arena: string | null, my: number, their: number, racer: number | null = null): Promise<MatchResult | null> {
     if (this.guest) return this.withGuest((g) => settleGuest(g, mode, level, arena, my, their, racer));
     const { data, error } = await supabase.rpc('record_match', { p_mode: mode, p_level: level, p_arena: arena, p_my: my, p_their: their, p_racer: racer });
-    if (error) return null;
-    const d = data as Omit<MatchResult, 'bonus'>;
+    if (error) {
+      this.state = { ...this.state, offline: true };
+      this.emit();
+      return null;
+    }
+    const d = { car: null, carRefund: 0, ...(data as object) } as Omit<MatchResult, 'bonus'>; // старый сервер без карьеры не шлёт car
     await this.refresh();
     return { ...d, bonus: d.reward > matchReward(mode, mode === 'ladder' ? ladderLevel(racer ?? 0) : level, my, their) };
   }

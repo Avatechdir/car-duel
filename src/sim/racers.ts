@@ -1,7 +1,7 @@
-// Лестница гонщиков: 10 ботов с именами, машинками и характерами, сложность растёт сверху вниз
-// (порядок, power и pro подобраны прогоном против модели сильного игрока: первые трое ~15–30% побед бота,
-// середина почти на равных, трое верхних обыгрывают его в 60–75% раундов).
-// Это данные: монеты, призы и сохранение прогресса подключаются снаружи (см. src/game/ladder.ts).
+// Карьера — мировой тур (docs/career.md): 10 этапов, на каждом свой соперник, страна и карта, сложность растёт
+// по порядку (power, pro и mistakes подобраны прогоном против модели сильного игрока, см. career.ts).
+// Это данные: монеты, призы и сохранение прогресса подключаются снаружи (см. src/game/ladder.ts и account.ts).
+// Порядок важен: индекс этапа — это поле ladder в прогрессе игрока и номер приза на сервере.
 import type { BotLevel } from './config';
 import type { CarId, CarSpec } from './cars';
 
@@ -17,8 +17,13 @@ export type Temper = 'normal' | 'sleepy' | 'coward' | 'ram' | 'acrobat' | 'trick
 
 export interface Racer {
   id: string;
-  name: string;
-  phrase: string; // фраза на карточке перед матчем
+  name: string; // ник соперника: буквы, цифры, _ и -, 3–16 знаков
+  flag: string; // код страны соперника (ISO 3166-1 alpha-2)
+  country: string; // страна этапа
+  arena: string; // карта этапа
+  phrase: string; // фраза механика до матча
+  win: string; // фраза механика после первой победы
+  lose: string; // фраза механика после поражения
   car: CarId;
   livery: CarSpec['livery'];
   level: BotLevel;
@@ -26,19 +31,50 @@ export interface Racer {
   power?: number; // множитель мотора, подстраивает силу ступени (по умолчанию 1) [подобрано симуляцией]
   pro?: boolean; // приёмы сильного гонщика (BOT_PRO)
   mistakes?: number; // доля решений, когда гонщик медлит (вместо уровня сложности)
+  unlocks?: CarId; // машинка, которая открывается после первой победы на этапе
 }
 
 export const RACERS: Racer[] = [
-  { id: 'timokha', name: 'Трус Тимоха', phrase: 'Я лучше тут, наверху, постою.', car: 'blokha', livery: 'bolt', level: 'easy', temper: 'coward' },
-  { id: 'ponchik', name: 'Пончик', phrase: 'Я только вчера получил права!', car: 'zhuk', livery: 'stripes', level: 'easy', temper: 'normal', power: 0.8 },
-  { id: 'sonya', name: 'Соня', phrase: 'Разбудите, когда начнётся…', car: 'taksa', livery: 'check', level: 'easy', temper: 'sleepy', power: 0.7 },
-  { id: 'bychok', name: 'Бычок', phrase: 'Тормоза? Не слышал.', car: 'utyug', livery: 'fire', level: 'medium', temper: 'ram', power: 1.1 },
-  { id: 'lisa', name: 'Хитрая Лиса', phrase: 'Ой, кажется, я передумала… или нет?', car: 'taksa', livery: 'fire', level: 'medium', temper: 'trickster', power: 1.2 },
-  { id: 'prygun', name: 'Прыгун', phrase: 'Смотри наверх!', car: 'blokha', livery: 'stripes', level: 'hard', temper: 'acrobat', mistakes: 0.15 },
-  { id: 'skala', name: 'Скала', phrase: 'Я не сдвинусь. А ты — да.', car: 'utyug', livery: 'check', level: 'hard', temper: 'ram', power: 1.1, mistakes: 0.1 },
-  { id: 'tsar', name: 'Царь Горы', phrase: 'Это моя полка. Попробуй забери.', car: 'bizon', livery: 'check', level: 'hard', temper: 'king', power: 1.1, pro: true },
-  { id: 'molniya', name: 'Молния', phrase: 'Моргнёшь — проиграешь.', car: 'zhuk', livery: 'bolt', level: 'hard', temper: 'normal', pro: true },
-  { id: 'chempion', name: 'Чемпион', phrase: 'Последняя ступень. Удачи.', car: 'bizon', livery: 'fire', level: 'hard', temper: 'acrobat', power: 1.4, pro: true },
+  { id: 'ponchik', name: 'yuzu_88', flag: 'JP', country: 'Япония', arena: 'Капсула', car: 'zhuk', livery: 'stripes', level: 'easy', temper: 'normal', power: 0.65,
+    phrase: 'Взяли нас в последний момент, кто-то снялся. Три круга на разминку, больше не дали. Береги шлем.',
+    win: 'Первая есть. На кольце за такое не дали бы даже очка, а тут — билет в Исландию.',
+    lose: 'Привычка с кольца: газ в пол, и всё. Здесь от газа задирает нос. Отпускай раньше.' },
+  { id: 'timokha', name: 'hrafn', flag: 'IS', country: 'Исландия', arena: 'Расщелина', car: 'blokha', livery: 'bolt', level: 'easy', temper: 'coward', unlocks: 'blokha',
+    phrase: 'Этот стоит наверху и ждёт чужой ошибки. Не лезь под него снизу. Пусть вода его поторопит.',
+    win: 'Он оставляет нам Блоху, такой был уговор. Лёгкая и резкая. Попробуй в Панаме.',
+    lose: 'Он ничего не делал, просто ждал. Подожди тоже. Вода придёт к обоим.' },
+  { id: 'sonya', name: 'canalero', flag: 'PA', country: 'Панама', arena: 'Ярусы', car: 'zhuk', livery: 'check', level: 'easy', temper: 'sleepy', power: 0.7,
+    phrase: 'Соперник долго просыпается. Первые секунды — твои. Потом не зевай.',
+    win: 'Вот это уже похоже на гонщика. Нам впервые заплатили вовремя.',
+    lose: 'Он проснулся раньше, чем мы закончили. Начинай сразу.' },
+  { id: 'bychok', name: 'roo_bar', flag: 'AU', country: 'Австралия', arena: 'Водопой', car: 'utyug', livery: 'fire', level: 'medium', temper: 'ram', power: 1.1, unlocks: 'utyug',
+    phrase: 'У него Утюг. Тяжёлый, низкий, прёт в лоб. Лоб в лоб не выйдет, бей сверху.',
+    win: 'Утюг теперь наш. Настоящая машина, наконец-то. С ней нас начнут замечать.',
+    lose: 'Он тяжелее, это не твоя вина. Уйди от первого удара и заходи с высоты.' },
+  { id: 'lisa', name: 'senya_04', flag: 'RU', country: 'Россия', arena: 'Восьмёрка', car: 'blokha', livery: 'fire', level: 'medium', temper: 'trickster', power: 1.2,
+    phrase: 'Будет дразнить: подъедет, отскочит, подождёт. Не ведись, держи колёса на земле.',
+    win: 'Его обманули его же приёмом. Красиво. Звонил спонсор, хочет наклейку на борт.',
+    lose: 'Каждый раз бьёшь туда, где он только что был. Дай ему подъехать ближе.' },
+  { id: 'prygun', name: 'mistral_13', flag: 'FR', country: 'Франция', arena: 'Арка', car: 'taksa', livery: 'stripes', level: 'hard', temper: 'acrobat', pro: true, mistakes: 0.1, unlocks: 'taksa',
+    phrase: 'Здесь твоя старая команда. Сидят на трибуне. А этот прилетает сверху, так что смотри на стены.',
+    win: 'Такса наша. И с кольца звонили, зовут обратно. Я ответил, что у нас Нидерланды.',
+    lose: 'Он разгоняется у стены. Видишь, что отъехал, — уходи из-под него.' },
+  { id: 'skala', name: 'tukker_nl', flag: 'NL', country: 'Нидерланды', arena: 'Карусель', car: 'utyug', livery: 'check', level: 'hard', temper: 'ram', power: 1.1, pro: true, mistakes: 0.3,
+    phrase: 'Таран. Давит, пока не сдвинет. Середина крутится, пусть она работает на тебя.',
+    win: 'Дальше Норвегия. Там никто из новичков не выигрывал. Мы уже не новички.',
+    lose: 'Упёрлись лбами, а он тяжелее. Не толкайся, обходи.' },
+  { id: 'tsar', name: 'fjellkongen', flag: 'NO', country: 'Норвегия', arena: 'Перевал', car: 'bizon', livery: 'check', level: 'hard', temper: 'king', pro: true, mistakes: 0.15, unlocks: 'bizon',
+    phrase: 'Он займёт верх и никого не пустит. Бизон, большие колёса. Успей туда раньше или вымани вниз.',
+    win: 'Бизон твой. Весь гараж в сборе. Осталось две.',
+    lose: 'Сверху он сильнее всех. Внизу — обычный гонщик. Тащи его вниз.' },
+  { id: 'molniya', name: 'dune_47', flag: 'NA', country: 'Намибия', arena: 'Барханы', car: 'zhuk', livery: 'bolt', level: 'hard', temper: 'normal', pro: true, mistakes: 0.25,
+    phrase: 'Узнаёшь машину? Жук, как у нас в начале. На нём он обыгрывал всех. Дело не в машине.',
+    win: 'Он первым протянул руку. Сказал: увидимся на стадионе, приду смотреть.',
+    lose: 'Он не быстрее. Он меньше ошибается. Сделай на одну ошибку меньше.' },
+  { id: 'chempion', name: 'marechal', flag: 'FR', country: 'США', arena: 'Плато', car: 'bizon', livery: 'fire', level: 'hard', temper: 'acrobat', power: 1.2, pro: true, mistakes: 0.15,
+    phrase: 'Marechal. Ему отдали твоё место, а теперь он пересел сюда. Он знает, как ты тормозишь. Не тормози.',
+    win: 'Слышишь трибуны? Это тебе. Место в команде? Пусть оставят себе.',
+    lose: 'Он нервничает, я видел. Чинимся и выходим снова.' },
 ];
 
 export const racerById = (id: string) => RACERS.find((r) => r.id === id);

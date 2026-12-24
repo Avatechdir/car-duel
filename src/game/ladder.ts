@@ -1,12 +1,10 @@
 // Лестница: точки подключения для монет, призов и сохранения прогресса (их делает другая часть игры).
 // Игра сама только показывает лестницу и сообщает об исходе матча.
-import { RACERS, type Racer } from '../sim/racers';
+import { RACERS } from '../sim/racers';
 
 export interface LadderHooks {
   // Открыт ли гонщик с этим номером (0 — первый). По умолчанию открыты все.
   isUnlocked(index: number): boolean;
-  // Подпись под гонщиком в списке (например, приз). По умолчанию — нет.
-  note?(racer: Racer, index: number): string | undefined;
 }
 
 let hooks: LadderHooks = { isUnlocked: () => true };

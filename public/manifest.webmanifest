@@ -1,6 +1,6 @@
 {
-  "name": "Car Duel",
-  "short_name": "Car Duel",
+  "name": "Drive Slam",
+  "short_name": "Drive Slam",
   "description": "Две машинки на 2D арене: береги шлем, бей по шлему соперника",
   "lang": "ru",
   "start_url": "/car-duel/",
